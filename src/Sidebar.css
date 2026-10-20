@@ -1,0 +1,154 @@
+.sidebar {
+  width: 240px;
+  background: linear-gradient(to bottom right, #000033, #330066);
+  color: white;
+  padding: 10px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  transition: transform 0.3s ease-in-out; /* ෆෝන් එකේදී මෙනුව විවෘත/වැහෙන විට ඇනිමේෂන් එක සඳහා */
+}
+
+.sidebar-title {
+  font-size: 1.4rem;
+  text-align: center;
+  margin-bottom: 30px;
+  text-transform: uppercase;
+  color: white;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.3);
+  padding-bottom: 15px;
+}
+
+.sidebar-nav {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.nav-link {
+  display: block;
+  padding: 15px 10px;
+  text-decoration: none;
+  font-weight: bold;
+  color: black;
+  border: 2px solid transparent;
+  text-align: center;
+  transition: all 0.3s ease;
+  border-radius: 4px;
+}
+
+.nav-link:hover {
+  transform: scale(1.02);
+  box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+/* ==========================================
+   BUTTON COLORS (මෙනු බටන් සඳහා වර්ණ)
+   ========================================== */
+.btn-dashboard { background-color: #00ff00; } /* ඩෑෂ්බෝඩ් බොත්තම - කොළ පාට */
+.btn-pos { background-color: #ffff00; } /* POS සිස්ටම් බොත්තම - කහ පාට */
+.btn-products { background-color: #ff9900; } /* නිෂ්පාදන බොත්තම - තැඹිලි පාට */
+.btn-purchases { background-color: #00cccc; } /* මිලදී ගැනීම් බොත්තම - සික්වොයිස් පාට */
+.btn-stock { background-color: #ccffcc; } /* තොග කළමනාකරණ බොත්තම - ලා කොළ පාට */
+.btn-billpay { background-color: #0000ff; color: white; } /* බිල්පත් ගෙවීම් බොත්තම - නිල් පාට */
+.btn-expenses { background-color: #ff66b2; color: black; } /* වියදම් බොත්තම - රෝස/මෙඡන්ටා පාට */
+.btn-credits { background-color: #ff9933; color: black; } /* සපයන්නන්ගේ ණය බොත්තම - තැඹිලි පැහැය */
+.btn-cheques { background-color: #00ffff; color: black; } /* චෙක්පත් කළමනාකරණ බොත්තම - සියොන් (Cyan) පාට */
+
+/* HR කොටස් සඳහා වර්ණ */
+.btn-employees-page { background-color: #3399ff; color: white; } /* සේවක තොරතුරු බොත්තම - ලා නිල් පාට */
+.btn-attendance { background-color: #ffcc00; color: black; } /* පැමිණීම් බොත්තම - රන්වන්/කහ පාට */
+.btn-leaves { background-color: #ff3399; color: white; } /* නිවාඩු කළමනාකරණ බොත්තම - මැජන්ටා/රෝස පාට */
+
+/* Settings Button (Admin ට පමණක් පෙන්වන අළු පාට බොත්තම) */
+.btn-settings { 
+  background-color: #7f8c8d; 
+  color: white; 
+} 
+
+
+
+
+
+/* Logout Button (රතු පාට බොත්තම) */
+.sidebar-logout-btn {
+  background-color: #ff0000;
+  color: white;
+  width: 100%;
+  padding: 15px 10px;
+  font-weight: bold;
+  border: none;
+  cursor: pointer;
+  border-radius: 4px;
+  text-align: center;
+  margin-bottom: 50px;
+  transition: all 0.3s ease;
+}
+
+.sidebar-logout-btn:hover {
+  background-color: #cc0000;
+  transform: scale(1.02);
+}
+
+/* පහළින් Cashier ID එක පෙන්වීමට */
+.cashier-info {
+  margin-top: -5px;
+  text-align: center;
+  font-size: 0.9rem;
+  color: #ddd;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  padding-top: 15px;
+}
+
+.cashier-info span {
+  color: #00ff00;
+  font-weight: bold;
+}
+
+/* ==========================================
+   MOBILE RESPONSIVE STYLES (ෆෝන් සඳහා පමණි)
+   ========================================== */
+.mobile-menu-btn {
+  display: none; /* ඩෙස්ක්ටොප් එකේදී මේ බටන් එක පේන්නේ නැත */
+}
+
+@media (max-width: 768px) {
+  /* උඩින් පෙන්වන Menu බටන් එක */
+  .mobile-menu-btn {
+    display: block;
+    position: fixed;
+    top: 15px;
+    right: 15px;
+    z-index: 1000;
+    background-color: #330066;
+    color: #ffffff;
+    border: 2px solid #64ffda;
+    padding: 10px 18px;
+    font-weight: bold;
+    border-radius: 6px;
+    cursor: pointer;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+  }
+
+  /* ෆෝන් එකේදී මුලින් මෙනුව වම් පැත්තට සඟවා තැබීම */
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    z-index: 999;
+    transform: translateX(-100%);
+    overflow-y: auto;
+  }
+
+  /* 'MENU' බටන් එක ක්ලික් කළ විට මෙනුව එළියට ඒම */
+  .sidebar.open {
+    transform: translateX(0);
+  }
+}

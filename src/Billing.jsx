@@ -1,0 +1,1650 @@
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { db } from "./firebase";
+import { collection, query, where, getDocs, addDoc, doc, updateDoc, increment } from "firebase/firestore";
+import { useAuth } from "./AuthContext";
+
+function Billing() {
+  const { cashier } = useAuth();
+  const isDarkMode = false; // Hamawelawama light mode eken open wenna
+  
+  // States - විවිධ දත්ත රඳවා තබා ගැනීමට
+  const [barcode, setBarcode] = useState("");                     
+  const [cart, setCart] = useState([]);                      
+  const [showModal, setShowModal] = useState(false);       
+  const [payment, setPayment] = useState({ 
+    cash: 0, 
+    cardType: "Credit", 
+    bankName: "", 
+    cardLast4: "" 
+  });    
+  const [paymentMethod, setPaymentMethod] = useState("Cash"); 
+  const [lang, setLang] = useState("si");                     
+  
+  // Bill Search සඳහා අවශ්‍ය states
+  const [searchedBill, setSearchedBill] = useState(null);
+  const [searchBillNo, setSearchBillNo] = useState('');
+  const [searchMode, setSearchMode] = useState(false);     
+  const [searchFocusStep, setSearchFocusStep] = useState(0);
+  const [allProducts, setAllProducts] = useState([]);
+  const [searchedBillData, setSearchedBillData] = useState(null);
+
+  // Modal සහ Bank dropdown සඳහා states
+  const [modalStep, setModalStep] = useState(0); 
+  const [showBankDropdown, setShowBankDropdown] = useState(false);
+  const [bankSelectedIndex, setBankSelectedIndex] = useState(0);
+  const [yesNoSelection, setYesNoSelection] = useState('yes'); 
+
+  // Refs - කීබෝඩ් නავიගේෂන් සහ ෆෝකස් කිරීමට
+  const searchInputRef = useRef(null);
+  const searchBtnRef = useRef(null);
+  const exitBtnRef = useRef(null);
+
+  const [suggestions, setSuggestions] = useState([]);       
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [suggestionIndex, setSuggestionIndex] = useState(0);
+  const suggestionListRef = useRef(null);
+  const [isDuplicate, setIsDuplicate] = useState(false);
+  const [errorMsg, setErrorMsg] = useState(""); // ඊමේල් හෝ අයිතම නැති විට පෙන්වන මැසේජ් එක සඳහා
+     // හෝල්ඩ් කරපු බිල්ස් (Held Bills) ගබඩා කර තබා ගැනීමට ස්ටේට් එක
+  const [heldBills, setHeldBills] = useState([]);
+     // හෝල්ඩ් කළ බිල්ස් ලැයිස්තුව පෙන්වන මොඩල් එක විවෘත කිරීමට/වසා දැමීමට
+  const [showHeldModal, setShowHeldModal] = useState(false);
+  // Held Bills modal එකේ දැනට Arrow keys වලින් තෝරගෙන ඉන්න බිල් එකේ Index එක (0, 1, 2...)
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  
+
+  // ප්‍රධාන බැංකු ලැයිස්තුව
+  const popularBanks = [
+    "Commercial Bank",
+    "BOC (Bank of Ceylon)",
+    "Peoples Bank",
+    "Hatton National Bank (HNB)",
+    "Sampath Bank",
+    "DFCC Bank",
+    "NSB",
+    "NDB",
+    "Nation Trust Bank",
+  ];
+
+  const fontSize = 16;                                      
+  const barcodeInputRef = useRef(null);  
+  const cashInputRef = useRef(null);                     
+  const inputRefs = useRef({});                                 
+
+  // ඊළඟ නිදහස් බිල් අංකය සෙවීම (මෙතැනට billNo එක කිසිසේත්ම සම්බන්ධ නොකරයි)
+  const getNextBillNo = useCallback(() => {
+    const saved = localStorage.getItem("lastBillNo");
+    const lastSavedNo = saved ? parseInt(saved, 10) : 1000;
+
+    // හෝල්ඩ් කර ඇති බිල් අංක ලබා ගැනීම
+    const heldNumbers = heldBills.map((b) => b.billNumber);
+
+    // සේව් වුණු අංකය සහ Hold අංක අතුරින් ලොකුම අංකය සෙවීම
+    const maxNo = Math.max(lastSavedNo, ...heldNumbers, 1000);
+
+    return maxNo + 1;
+  }, [heldBills]);
+
+
+  const [billNo, setBillNo] = useState(getNextBillNo);
+
+  const date = useMemo(() => {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}/${month}/${day}`;
+}, []);
+
+  const time = useMemo(() => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), []);
+ 
+  const suggestionItemRefs = useRef({});
+
+  useEffect(() => {
+    if (showSuggestions && suggestionItemRefs.current[suggestionIndex]) {
+      suggestionItemRefs.current[suggestionIndex].scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    }
+  }, [suggestionIndex, showSuggestions]);
+
+
+  useEffect(() => {
+  const fetchAllProducts = async () => {
+    try {
+      const querySnapshot = await getDocs(collection(db, "products"));
+      const productsList = querySnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+      setAllProducts(productsList);
+    } catch (error) {
+      console.error("Error fetching products:", error);
+    }
+  };
+  fetchAllProducts();
+}, []);
+
+
+ // -----------------------------------------------------------------
+  // Singlish, Sinhala, English, Keywords සහ Barcode මඟින් Real-time සෙවීම (Starts with හරියටම ක්‍රියාත්මක වන පරිදි)
+  // -----------------------------------------------------------------
+  const handleBarcodeChange = (e) => {
+    const val = e.target.value.toLowerCase().trim();
+    setBarcode(val);
+
+    if (val.length > 0) {
+      const itemsMap = new Map();
+
+      // ඩේටාබේස් එකට යන්නේ නැහැ, මෙන්න මෙතනදී බ්‍රව්සර් එක ඇතුළීම ක්ෂණිකව ෆිල්ටර් වෙනවා
+      allProducts.forEach((data) => {
+        const upc = (data.upc_code || "").toLowerCase();
+        const nameSi = (data.item_name_si || "").toLowerCase();
+        const nameEn = (data.item_name_en || "").toLowerCase();
+        
+        const isUpcMatch = upc.startsWith(val);
+        const isSiMatch = nameSi.startsWith(val);
+        const isEnMatch = nameEn.startsWith(val);
+        
+        let isKeywordMatch = false;
+        if (data.keywords) {
+          if (Array.isArray(data.keywords)) {
+            isKeywordMatch = data.keywords.some(kw => kw.toLowerCase().trim().startsWith(val));
+          } else if (typeof data.keywords === 'string') {
+            isKeywordMatch = data.keywords.toLowerCase().trim().startsWith(val);
+          }
+        }
+
+        if (isUpcMatch || isSiMatch || isEnMatch || isKeywordMatch) {
+          itemsMap.set(data.id, data);
+        }
+      });
+
+      const items = Array.from(itemsMap.values());
+      setSuggestions(items.slice(0, 5));
+      setShowSuggestions(items.length > 0);
+      setSuggestionIndex(0);
+
+    } else {
+      setSuggestions([]);
+      setShowSuggestions(false);
+    }
+  };
+
+  // ඩ්‍රොප්ඩවුන් එකෙන් අයිටම් එකක් තෝරාගත් විට
+  const selectSuggestedItem = (product) => {
+    setCart(prevCart => {
+      let newCart = [...prevCart];
+      const existingIndex = newCart.findIndex(item => item.upc === product.upc_code);
+      
+      if (existingIndex > -1) {
+        newCart[existingIndex] = {
+          ...newCart[existingIndex],
+          qty: newCart[existingIndex].qty + 1
+        };
+      } else {
+        newCart.push({ 
+          id: product.id, 
+          upc: product.upc_code || "",
+          nameSi: product.item_name_si || "", 
+          nameEn: product.item_name_en || "", 
+          mktPrice: parseFloat(product.price || product.mktPrice || 0), 
+          ourPrice: parseFloat(product.ourPrice || product.our_price || product.wholesale_price || 0),
+          qty: 1
+        });
+      }
+
+      const indexToFocus = existingIndex > -1 ? existingIndex : newCart.length - 1;
+      setTimeout(() => {
+        if (inputRefs.current[indexToFocus]?.qty) {
+          inputRefs.current[indexToFocus].qty.focus();
+          inputRefs.current[indexToFocus].qty.select();
+        }
+      }, 100);
+
+      return newCart;
+    });
+
+    setBarcode("");
+    setShowSuggestions(false);
+    setSuggestions([]);
+  };
+
+
+  
+ // බිල් එක Clear කිරීම (Ctrl + C)
+  const clearBill = useCallback(() => {
+    setCart([]);
+    setSearchedBill(false);
+    setSearchedBillData(null);
+
+    // පරණ search අංකයෙන් මිදී, නිවැරදිම ඊළඟ unassigned අංකයට පැමිණේ
+    const nextNo = getNextBillNo();
+    setBillNo(nextNo);
+
+    setPaymentMethod("Cash");
+    setPayment({ cash: "", cardType: "Credit", bankName: "", cardLast4: "" });
+    setErrorMsg("");
+
+    setTimeout(() => {
+      if (barcodeInputRef.current) barcodeInputRef.current.focus();
+    }, 100);
+  }, [getNextBillNo]);
+
+
+
+
+  // බිල් එක Hold කිරීම
+  const handleHoldBill = useCallback(() => {
+    if (cart.length === 0) {
+      setErrorMsg("⚠️ හෝල්ඩ් කිරීමට කාට් එකේ අයිතම කිසිවක් නැත!");
+      setTimeout(() => setErrorMsg(""), 3000);
+      return;
+    }
+
+    const newHeldBill = {
+      id: Date.now(),
+      billNumber: billNo,
+      time: new Date().toLocaleTimeString(),
+      cartItems: [...cart],
+    };
+
+    const updatedHeldBills = [...heldBills, newHeldBill];
+    setHeldBills(updatedHeldBills);
+    setCart([]);
+    setSearchedBill(false);
+    setSearchedBillData(null);
+
+    // අලුතින් Hold කළ අංකයද එකතු කර ඊළඟ ලොකුම අංකය + 1 සෙට් කරයි
+    const saved = localStorage.getItem("lastBillNo");
+    const lastSavedNo = saved ? parseInt(saved, 10) : 1000;
+    const heldNumbers = updatedHeldBills.map((b) => b.billNumber);
+    const maxNo = Math.max(lastSavedNo, ...heldNumbers, 1000);
+
+    setBillNo(maxNo + 1);
+
+    setErrorMsg("✅ බිල්පත සාර්ථකව Hold කරන ලදී!");
+    setTimeout(() => setErrorMsg(""), 3000);
+  }, [cart, billNo, heldBills]);
+
+  // Hold බිල් එක නැවත Resume කිරීම
+  const handleResumeBill = useCallback((heldBill) => {
+    setCart(heldBill.cartItems);
+    setBillNo(heldBill.billNumber); // Hold කරද්දී තිබුණු පරණ අංකයම Screen එකට ගනී
+    
+    setHeldBills((prev) => prev.filter((b) => b.id !== heldBill.id));
+    setShowHeldModal(false);
+
+    setErrorMsg("✅ බිල්පත නැවත ලබාගන්නා ලදී!");
+    setTimeout(() => setErrorMsg(""), 3000);
+  }, []);
+  
+
+  
+    
+   // ඊළඟ බිල්පතට යාම හෝ පේමන්ට් මොඩල් එක විවෘත කිරීම
+  const handleNextBill = useCallback(() => {
+    // කාට් එක හිස් නම් (කිසිම item එකක් එකතු කර නැත්නම්) ඉදිරියට යෑම වළක්වයි
+    if (cart.length === 0) {
+      setErrorMsg("⚠️ කරුණාකර මුලින්ම බිල්පතට අයිතම (Items) එකතු කරන්න!");
+      
+      // තත්පර 3 කින් පසු එම මැසේජ් එක ස්වයංක්‍රීයව අතුරුදහන් වීමට
+      setTimeout(() => {
+        setErrorMsg("");
+      }, 3000);
+      
+      return; // ඉදිරියට යෑම සම්පූර්ණයෙන්ම නවත්වයි
+    }
+    
+    // කාට් එකේ items තියෙනවා නම්, පේමන්ට් මොඩල් එක (Cash/Card තෝරන එක) ඕපන් කරයි
+    setErrorMsg(""); // කලින් එරෝ එකක් තිබුණ නම් මකා දමයි
+    setShowModal(true);
+    setModalStep(0);
+  }, [cart]);
+
+  
+
+
+ // කලින් ගැසූ බිල් සෙවීම
+  const handleBillSearch = async () => {
+    if (!searchBillNo) {
+      alert(lang === "si" ? "தயவுசெய்து බිල් අංකයක් ඇතුළත් කරන්න!" : "Please enter a bill number!");
+      return;
+    }
+    try {
+      const q = query(collection(db, "bills"), where("bill_no", "==", parseInt(searchBillNo, 10)));
+      const querySnapshot = await getDocs(q);
+      
+      if (!querySnapshot.empty) {
+        const billData = querySnapshot.docs[0].data();
+        setCart(billData.items || []);
+        setBillNo(billData.bill_no);
+        setPaymentMethod(billData.paymentType || "Cash");
+        setPayment({ 
+          cash: billData.total || 0, 
+          cardType: billData.cardDetails?.type || "Credit",
+          bankName: billData.cardDetails?.bank || "",
+          cardLast4: billData.cardDetails?.last4 || ""
+        });
+        
+        // **මෙන්න මේ විදිහට වෙනස් කරන්න:**
+        setSearchedBillData(billData); // බිල් එකේ මුල් ඩේටා (දිනය, වෙලාව ආදී සියල්ල) මෙතැනට දාන්න
+        setSearchedBill(true);         // බිල් එකක් සර්ච් කළ බවට True කරන්න
+        
+        setSearchMode(false);
+        setSearchBillNo("");
+        setSearchFocusStep(0);
+      } else {
+        alert(lang === "si" ? "එම බිල් අංකය හමු නොවීය!" : "Bill not found!");
+      }
+    } catch (error) {
+      console.error("Error searching bill:", error);
+    }
+  };
+    
+
+     
+
+  // අයිටමයක් ඉවත් කිරීම
+  const removeItem = useCallback((index) => {
+    setCart(prevCart => {
+      const newCart = prevCart.filter((_, i) => i !== index);
+      setTimeout(() => {
+        if (newCart.length > 0) {
+          const nextIndex = index > 0 ? index - 1 : 0;
+          if (inputRefs.current[nextIndex]?.qty) {
+            inputRefs.current[nextIndex].qty.focus();
+            inputRefs.current[nextIndex].qty.select();
+          }
+        } else {
+          if (barcodeInputRef.current) barcodeInputRef.current.focus();
+        }
+      }, 100);
+      return newCart;
+    });
+  }, []);
+
+ // අයිටම් එකක ප්‍රමාණය හෝ මිල වෙනස් කිරීම
+  const updateItemField = (index, field, value) => {
+    // **සර්ච් කළ බිල් එකක් නම් කිසිම වෙනස්කමක් කරන්න දෙන්නේ නැත (Read-Only ආරක්ෂාව)**
+    if (searchedBill) return;
+
+    setCart(prevCart => {
+      const newCart = [...prevCart];
+      if (field === 'qty') {
+        const val = parseFloat(value);
+        if (val === 0 || isNaN(val)) {
+          removeItem(index);
+          return prevCart;
+        }
+        newCart[index].qty = val;
+      } else if (field === 'mktPrice') {
+        newCart[index].mktPrice = Math.max(0, parseFloat(value) || 0);
+      } else if (field === 'ourPrice') {
+        newCart[index].ourPrice = Math.max(0, parseFloat(value) || 0);
+      }
+      return newCart;
+    });
+  };
+
+  // බාර්කෝඩ් එක මඟින් භාණ්ඩ සෙවීම සහ කරත්තයට එකතු කිරීම
+  const handleSearch = async (e) => {
+    if (e.key === 'ArrowDown') {
+      if (cart.length > 0 && inputRefs.current[0]?.qty) {
+        e.preventDefault();
+        inputRefs.current[0].qty.focus();
+        inputRefs.current[0].qty.select();
+      }
+      return;
+    }
+
+    if (e.key === "Enter" && barcode.trim() !== "") {
+      try {
+        const q = query(collection(db, "products"), where("upc_code", "==", barcode.trim()));
+        const querySnapshot = await getDocs(q);
+        
+        if (!querySnapshot.empty) {
+          const productDoc = querySnapshot.docs[0];
+          const product = productDoc.data();
+          
+          setCart(prevCart => {
+            let newCart = [...prevCart];
+            const existingIndex = newCart.findIndex(item => item.upc === barcode.trim());
+            
+            if (existingIndex > -1) {
+              newCart[existingIndex] = {
+                ...newCart[existingIndex],
+                qty: newCart[existingIndex].qty + 1
+              };
+            } else {
+              newCart.push({ 
+                id: productDoc.id, 
+                upc: barcode.trim(),
+                nameSi: product.item_name_si || "", 
+                nameEn: product.item_name_en || "", 
+                mktPrice: parseFloat(product.price || product.mktPrice || 0), 
+                ourPrice: parseFloat(product.ourPrice || product.our_price || product.wholesale_price || 0),
+                qty: 1
+              });
+            }
+
+            const indexToFocus = existingIndex > -1 ? existingIndex : newCart.length - 1;
+            setTimeout(() => {
+              if (inputRefs.current[indexToFocus]?.qty) {
+                inputRefs.current[indexToFocus].qty.focus();
+                inputRefs.current[indexToFocus].qty.select();
+              }
+            }, 100);
+
+            return newCart;
+          });
+
+          setBarcode("");
+        } else {
+          alert(lang === "si" ? "භාණ්ඩය හමු නොවීය!" : "Product not found!");
+          setBarcode("");
+        }
+      } catch (err) {
+        console.error("Product search error:", err);
+      }
+    }
+  };
+
+  // බිල් මේසය (Table) ඇතුළේ කීබෝඩ් එකෙන් වැඩ කිරීමට
+  const handleTableKeyDown = (e, i, field) => {
+    if (e.key === 'Delete') {
+      e.preventDefault();
+      removeItem(i);
+      return;
+    }
+
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      barcodeInputRef.current.focus();
+      return;
+    }
+
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (i > 0) {
+        if (inputRefs.current[i - 1]?.[field]) {
+          inputRefs.current[i - 1][field].focus();
+          inputRefs.current[i - 1][field].select();
+        }
+      } else {
+        if (barcodeInputRef.current) barcodeInputRef.current.focus();
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (i < cart.length - 1) {
+        if (inputRefs.current[i + 1]?.[field]) {
+          inputRefs.current[i + 1][field].focus();
+          inputRefs.current[i + 1][field].select();
+        }
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (field === 'ourPrice') {
+        if (inputRefs.current[i]?.mktPrice) {
+          inputRefs.current[i].mktPrice.focus();
+          inputRefs.current[i].mktPrice.select();
+        }
+      } else if (field === 'mktPrice') {
+        if (inputRefs.current[i]?.qty) {
+          inputRefs.current[i].qty.focus();
+          inputRefs.current[i].qty.select();
+        }
+      } else if (field === 'qty' && i > 0) {
+        if (inputRefs.current[i - 1]?.ourPrice) {
+          inputRefs.current[i - 1].ourPrice.focus();
+          inputRefs.current[i - 1].ourPrice.select();
+        }
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (field === 'qty') {
+        if (inputRefs.current[i]?.mktPrice) {
+          inputRefs.current[i].mktPrice.focus();
+          inputRefs.current[i].mktPrice.select();
+        }
+      } else if (field === 'mktPrice') {
+        if (inputRefs.current[i]?.ourPrice) {
+          inputRefs.current[i].ourPrice.focus();
+          inputRefs.current[i].ourPrice.select();
+        }
+      } else if (field === 'ourPrice' && i < cart.length - 1) {
+        if (inputRefs.current[i + 1]?.qty) {
+          inputRefs.current[i + 1][field].focus();
+          inputRefs.current[i + 1][field].select();
+        }
+      }
+      return;
+    }
+  };
+
+  // බිල් එක අවසන් කිරීම (Offline Friendly & Background Sync)
+  const finishBilling = useCallback(async (shouldPrint) => {
+    if (cart.length === 0) {
+      alert(lang === "si" ? "කරත්තය හිස්ය!" : "Cart is empty!");
+      return;
+    }
+
+    const billData = {
+      bill_no: billNo,
+      date: date,
+      time: time,
+      items: cart,
+      subtotal: cart.reduce((sum, item) => sum + (item.ourPrice * item.qty), 0),
+      total: cart.reduce((sum, item) => sum + (item.ourPrice * item.qty), 0),
+      totalSavings: (() => {
+        const sub = cart.reduce((sum, item) => sum + (item.ourPrice * item.qty), 0);
+        const mkt = cart.reduce((sum, item) => sum + (item.mktPrice * item.qty), 0);
+        return mkt > sub ? mkt - sub : 0;
+      })(),
+      cashier: cashier, 
+      totalItemTypesCount: cart.length,
+      paymentType: paymentMethod,
+      cardDetails: paymentMethod === 'Card' ? {
+        type: payment.cardType || "Credit",
+        bank: payment.bankName || "",
+        last4: payment.cardLast4 || ""
+      } : null
+    };
+
+   // 1. මුලින්ම ප්‍රින්ට් කිරීම
+    if (shouldPrint) {
+      window.print();
+    }
+
+    // ⭐ 1. localStorage එක පස්සට යාම වැළැක්වීම (Max එක පමණක් සේව් කරයි)
+    const saved = localStorage.getItem("lastBillNo");
+    const currentLastNo = saved ? parseInt(saved, 10) : 1000;
+    const newMaxNo = Math.max(currentLastNo, billNo);
+    localStorage.setItem("lastBillNo", newMaxNo);
+    
+    setCart([]);
+    setShowModal(false);
+    setPayment({ cash: "", cardType: "Credit", bankName: "", cardLast4: "" });
+    setPaymentMethod("Cash");
+    setModalStep(0);
+    
+    // ⭐ 2. prevNo + 1 වෙනුවට held bills සහ localStorage සලකා බලා ඊළඟ නිවැරදිම අංකය සෙට් කරයි
+    const nextNo = getNextBillNo();
+    setBillNo(nextNo);
+    
+    setTimeout(() => {
+      if (barcodeInputRef.current) barcodeInputRef.current.focus();
+    }, 100);
+
+    
+
+    // 2. ඊටපස්සේ Background එකෙන් Firestore වෙත දත්ත යැවීම (නෙට් නැතත් බිල් එක හිරවෙන්නේ නැත)
+    try {
+      addDoc(collection(db, "bills"), billData).catch(err => console.log("Background bill sync waiting:", err));
+
+      for (const cartItem of cart) {
+        if (cartItem.id) {
+          const productRef = doc(db, "products", cartItem.id);
+          updateDoc(productRef, {
+            qty: increment(-cartItem.qty)
+          }).catch(err => console.log("Background stock sync waiting:", err));
+        }
+      }
+    } catch (error) {
+      console.error("Offline background sync error:", error);
+    }
+
+  }, [cart, lang, billNo, date, time, cashier, paymentMethod, payment]);
+
+  const subtotal = useMemo(() => cart.reduce((sum, item) => sum + (item.ourPrice * item.qty), 0), [cart]);
+  const mktTotal = useMemo(() => cart.reduce((sum, item) => sum + (item.mktPrice * item.qty), 0), [cart]);
+  const totalSavings = useMemo(() => (mktTotal > subtotal ? mktTotal - subtotal : 0), [mktTotal, subtotal]);
+  const total = subtotal;
+
+  // බිල්පත නැවත මුद्रණය කිරීම (Re Print)
+  const handleRePrint = () => {
+    // 1. මෙතනදී Duplicate කියන මාර්ක් එක දානවා රිසිට් එකට පෙන්වන්න
+    setIsDuplicate(true);
+
+    // 2. ටික වෙලාවකින් (DOM එක update වෙන්න ඉඩ දීලා) බිල් එක ප්‍රින්ට් කරනවා
+    setTimeout(() => {
+      window.print();
+    }, 200);
+
+
+
+    
+    // ප්‍රින්ට් වීමෙන් පසු Reset වන කොටස
+  setTimeout(() => {
+    setIsDuplicate(false);
+    
+    // ⭐ සේව් වුණු අංකය පස්සට නොයාමට Math.max පාවිච්චි කරයි
+    const saved = localStorage.getItem("lastBillNo");
+    const currentLastNo = saved ? parseInt(saved, 10) : 1000;
+    const newMaxNo = Math.max(currentLastNo, billNo);
+    localStorage.setItem("lastBillNo", newMaxNo);
+
+    setCart([]);
+    setSearchedBill(false);
+    setSearchedBillData(null);
+    
+    const nextNo = getNextBillNo();
+    setBillNo(nextNo);
+    setPaymentMethod("Cash");
+    setPayment({ cash: "", cardType: "Credit", bankName: "", cardLast4: "" });
+
+    if (barcodeInputRef.current) barcodeInputRef.current.focus();
+  }, 1000);
+  };
+
+
+
+
+  // ග්ලේාබල් කීබෝඩ් ෂෝට්කට්ස් (Global Keyboard Shortcuts)
+  useEffect(() => {
+    const handleGlobalKeyDown = (e) => {
+      if (searchMode) {
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          setSearchFocusStep(prev => (prev === 1 ? 2 : prev === 2 ? 1 : 1));
+          return;
+        }
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          setSearchFocusStep(1);
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          setSearchFocusStep(0);
+          return;
+        }
+        if (e.key === "Enter") {
+          e.preventDefault();
+          if (searchFocusStep === 0) {
+            setSearchFocusStep(1);
+          } else if (searchFocusStep === 1) {
+            handleBillSearch();
+          } else if (searchFocusStep === 2) {
+            setSearchMode(false);
+            setSearchFocusStep(0);
+          }
+          return;
+        }
+      }
+
+      if (showModal) {
+        if (showBankDropdown) {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setBankSelectedIndex(prev => (prev < popularBanks.length - 1 ? prev + 1 : 0));
+            return;
+          }
+          if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setBankSelectedIndex(prev => (prev > 0 ? prev - 1 : popularBanks.length - 1));
+            return;
+          }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            setPayment(prev => ({ ...prev, bankName: popularBanks[bankSelectedIndex] }));
+            setShowBankDropdown(false);
+            setModalStep(3); 
+            return;
+          }
+          if (e.key === "Escape") {
+            setShowBankDropdown(false);
+            return;
+          }
+        }
+
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          if (modalStep === 0) {
+            e.preventDefault();
+            setPaymentMethod(prev => (prev === "Cash" ? "Card" : "Cash"));
+          } else if (paymentMethod === "Card" && modalStep === 1) {
+            e.preventDefault();
+            setPayment(prev => ({ ...prev, cardType: prev.cardType === "Credit Card" ? "Debit Card" : "Credit Card" }));
+          } else if (modalStep === 4) {
+            e.preventDefault();
+            setYesNoSelection(prev => (prev === 'yes' ? 'no' : 'yes'));
+          }
+          return;
+        }
+
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          if (modalStep === 2 && !showBankDropdown) {
+            setShowBankDropdown(true);
+            return;
+          }
+          setModalStep(prev => Math.min(prev + 1, 4));
+          return;
+        }
+
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          setModalStep(prev => Math.max(prev - 1, 0));
+          return;
+        }
+
+        if (e.key === "Enter") {
+          e.preventDefault();
+          if (modalStep === 0) {
+            setModalStep(1);
+            if (paymentMethod === "Cash") {
+              setPayment(prev => ({ ...prev, cash: "" })); 
+              setTimeout(() => {
+                if (cashInputRef && cashInputRef.current) {
+                  cashInputRef.current.focus(); 
+                }
+              }, 50);
+            }
+          } else if (modalStep === 1) {
+            if (paymentMethod === "Cash") {
+              setModalStep(4); 
+            } else {
+              setModalStep(2); 
+            }
+          } else if (modalStep === 2) {
+            setShowBankDropdown(true);
+          } else if (modalStep === 3) {
+            setModalStep(4);
+          } else if (modalStep === 4) {
+            if (finishBilling) {
+              finishBilling(yesNoSelection === 'yes');
+            }
+          }
+          return;
+        }
+        return;
+      }
+
+      if (e.ctrlKey) {
+        if (e.key.toLowerCase() === "s") {
+          e.preventDefault();
+          setSearchMode(prev => {
+            const nextMode = !prev;
+            if (nextMode) {
+              setSearchFocusStep(0);
+              setTimeout(() => {
+                if (searchInputRef.current) searchInputRef.current.focus();
+              }, 50);
+            }
+            return nextMode;
+          });
+          return;
+        }
+        if (e.key.toLowerCase() === "c") {
+          e.preventDefault();
+          clearBill();
+          return;
+        }
+
+        // Ctrl + N ෂෝට්කට් එක මඟින් ඊළඟ බිල්පතට යාම (කාට් එක හිස් නම් වැළැක්වීම සමඟ)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
+      e.preventDefault(); // බ්‍රව්සර් එකේ ඩිෆෝල්ට් Ctrl+N විවෘත වීම වළක්වයි
+      handleNextBill();   // කාට් එක හිස්දැයි පරීක්ෂා කර ඊළඟ බිල් එකට යයි හෝ එරෝ මැසේජ් එක පෙන්වයි
+      return;
+
+        }
+        if (e.key.toLowerCase() === "l") {
+          e.preventDefault();
+          setLang(prev => (prev === "si" ? "en" : "si"));
+          return;
+        }
+          // Ctrl + D ෂෝට්කට් එකෙන් Re Print එක ක්‍රියාත්මක කිරීමට
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+         e.preventDefault();
+        // බිල් එකක් සර්ච් කරලා තියෙනවා නම් (searchedBill true නම්) විතරක් Re Print වෙන්න
+        if (searchedBill) {
+         handleRePrint();
+              }
+        }
+
+
+
+      }
+
+      if (e.key === "Enter") {
+        if (barcodeInputRef.current && document.activeElement !== barcodeInputRef.current) {
+          const isAnyTableInput = Object.values(inputRefs.current).some(row => 
+            row && (row.qty === document.activeElement || row.mktPrice === document.activeElement || row.ourPrice === document.activeElement)
+          );
+          if (!isAnyTableInput) {
+            barcodeInputRef.current.focus();
+          }
+        }
+
+
+
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleGlobalKeyDown);
+    };
+  }, [showModal, modalStep, paymentMethod, showBankDropdown, bankSelectedIndex, cart, lang, clearBill, finishBilling, yesNoSelection, searchMode, searchFocusStep]);
+
+
+// Keyboard Shortcuts (Ctrl+H, Ctrl+U) සහ Arrow Key Navigation
+useEffect(() => {
+  const handleKeyDown = (e) => {
+    // 1. Ctrl + H එබූ විට Bill එක Hold කිරීම
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      handleHoldBill();
+    }
+
+    // 2. Ctrl + U එබූ විට Held Bills Modal එක ඇරීම / වැසීම
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'u') {
+      e.preventDefault();
+      setShowHeldModal((prev) => {
+        if (!prev) setSelectedIndex(0); // ඇරෙනකොට පළමු බිල් එක Select කර තබයි
+        return !prev;
+      });
+    }
+
+    // 3. Held Modal එක ඇරලා තියෙන වෙලාවට ESC, Arrow Keys සහ Enter වැඩ කිරීම
+    if (showHeldModal) {
+      // ESC ඕනෑම වෙලාවක (බිල් නැතත්) වැඩ කිරීමට
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowHeldModal(false);
+        return;
+      }
+
+      // බිල් තියෙනවා නම් පමණක් Arrow keys සහ Enter වැඩ කරයි
+      if (heldBills.length > 0) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setSelectedIndex((prev) => (prev < heldBills.length - 1 ? prev + 1 : 0));
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setSelectedIndex((prev) => (prev > 0 ? prev - 1 : heldBills.length - 1));
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          if (heldBills[selectedIndex]) {
+            handleResumeBill(heldBills[selectedIndex]);
+          }
+        }
+      }
+    }
+  };
+
+  window.addEventListener('keydown', handleKeyDown);
+  return () => window.removeEventListener('keydown', handleKeyDown);
+}, [cart, heldBills, showHeldModal, selectedIndex, billNo]);
+
+
+  useEffect(() => {
+    if (searchMode) {
+      if (searchFocusStep === 0 && searchInputRef.current) {
+        searchInputRef.current.focus();
+      } else if (searchFocusStep === 1 && searchBtnRef.current) {
+        searchBtnRef.current.focus();
+      } else if (searchFocusStep === 2 && exitBtnRef.current) {
+        exitBtnRef.current.focus();
+      }
+    }
+  }, [searchFocusStep, searchMode]);
+
+  return (
+    <div style={{ display: "flex", fontSize: `${fontSize}px`, width: "100%", minHeight: "100vh", background: isDarkMode ? '#121212' : '#f0f2f5', color: isDarkMode ? '#fff' : '#000' }}>
+      
+      <div style={{ display: "flex", justifyContent: "center", alignItems: "flex-start", padding: "20px", gap: "20px", width: "100%", flexWrap: "wrap" }}>
+        
+        {/* Receipt Preview & Barcode Input Container */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "15px", width: "480px" }}>
+          
+          {/* 1. ස්කෑන් කරන සහ සෙවුම් කරන කොටස (Autocomplete Dropdown සමඟ) */}
+
+           {!searchedBill && (
+          <div style={{ position: "relative", background: isDarkMode ? '#1e1e1e' : '#fff', padding: "12px", border: "1px solid #555", borderRadius: "6px" }}>
+            <label style={{ display: "block", fontSize: "13px", marginBottom: "5px", color: isDarkMode ? '#aaa' : '#555', fontWeight: "bold" }}>
+              {lang === "si" ? "භාණ්ඩ ස්කෑන් කරන්න / නමින් සොයන්න (Scan / Search):" : "Scan Barcode / Search Item:"}
+            </label>
+            <input 
+              ref={barcodeInputRef}
+              value={barcode} 
+              onChange={handleBarcodeChange} 
+              onKeyDown={(e) => {
+                if (showSuggestions && suggestions.length > 0) {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setSuggestionIndex(prev => (prev < suggestions.length - 1 ? prev + 1 : 0));
+                    return;
+                  }
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setSuggestionIndex(prev => (prev > 0 ? prev - 1 : suggestions.length - 1));
+                    return;
+                  }
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    selectSuggestedItem(suggestions[suggestionIndex]);
+                    return;
+                  }
+                }
+                if (['ArrowLeft', 'ArrowRight'].includes(e.key)) return; 
+                handleSearch(e);
+              }} 
+              placeholder="Scan UPC or type item name..." 
+              style={{ width: "100%", padding: "10px", boxSizing: "border-box", background: isDarkMode ? '#333' : '#fff', color: isDarkMode ? '#fff' : '#000', border: '1px solid #777', borderRadius: "4px", fontSize: "16px", outline: "none" }} 
+              autoFocus
+            />
+            
+
+            {/* 1. ඩ්‍රොප්ඩවුන් එක පෙන්විය යුතුද සහ අයිටම් ලැයිස්තුව හිස් නැද්දැයි පරීක්ෂා කිරීම */}
+            {showSuggestions && suggestions.length > 0 && (
+              <div style={{
+                position: "absolute", // ඉන්පුට් එකට සාපේක්ෂව හරියටම යටින් පිහිටුවීමට
+                top: "100%",          // ඉන්පුට් එකේ යම් පහළ සීමාවෙන් ආරම්භ කිරීමට
+                left: 0,              // වම් පැත්තට සමාන වීමට
+                width: "100%",        // ඉන්පුට් එකේ පළලටම සමාන වීමට
+                background: isDarkMode ? '#1a1a1a' : '#ffffff', // ඩාර්ක් මෝඩ් සහ ලයිට් මෝඩ් සඳහා පසුබිම් වර්ණය
+                border: "2px solid #3498db", // පැහැදිලි නිල් පාට බෝඩරයක් ලබා දීම
+                borderRadius: "0 0 6px 6px", // යට දාරය පමණක් වක්‍ර කිරීම
+                zIndex: 9999,         // වෙනත් කන්ටේනර් උඩින්ම පෙන්වීමට
+                maxHeight: "220px",   // උපරිම උස සීමා කිරීම (වැඩි වුවහොත් ස්ක්‍රෝල් වීමට)
+                overflowY: "auto",    // සිරස් අතට ස්ක්‍රෝල් වීමේ පහසුකම
+                boxShadow: "0 8px 16px rgba(0,0,0,0.4)" // සෙවනැලි ආචරණය (Shadow)
+              }}>
+                {/* 2. අයිටම් ලැයිස්තුව මැප් (Map) කර එකින් එක පෙන්වීම */}
+                {suggestions.map((item, index) => {
+                  const isSelected = index === suggestionIndex; // කීබෝඩ් ඊතල මඟින් තෝරා ඇති අයිටම් එක දැයි පරීක්ෂා කිරීම
+                  return (
+                    <div
+                      key={item.id}
+                      ref={(el) => (suggestionItemRefs.current[index] = el)} // ස්ක්‍රෝල් වීම සඳහා රෙෆ් (Ref) එක සම්බන්ධ කිරීම
+                      onClick={() => selectSuggestedItem(item)} // මූසිකයෙන් ක්ලික් කළ විට අයිටම් එක තෝරා ගැනීමට
+                      style={{
+                        padding: "10px 12px",
+                        cursor: "pointer",
+                        borderBottom: "1px solid rgba(150,150,150,0.3)",
+                        // තෝරාගත් අයිටම් එක නිල් පාටින්ද, අනෙක් ඒවා තේමාවට අනුවද පෙන්වීම
+                        background: isSelected ? '#2980b9' : (isDarkMode ? '#1a1a1a' : '#ffffff'),
+                        color: isSelected ? '#ffffff' : (isDarkMode ? '#ffffff' : '#000000'),
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        fontSize: "14px",
+                        fontWeight: isSelected ? 'bold' : 'normal' // තෝරාගත් එක 굵ව (Bold) පෙන්වීම
+                      }}
+                    >
+                      {/* 3. භාණ්ඩයේ නම සහ UPC කේතය පෙන්වීම */}
+                      <span><b>{lang === "si" ? item.item_name_si : item.item_name_en}</b> ({item.upc_code})</span>
+                      
+                      {/* 4. භාණ්ඩයේ මිල පෙන්වීම (තෝරාගත් විට කහ පාටින්ද, අනෙක් අවස්ථාවල කොළ පාටින්ද පෙන්වීම) */}
+                      <span style={{ color: isSelected ? '#f1c40f' : '#27ae60', fontWeight: 'bold' }}>
+                        Rs. {item.ourPrice || item.our_price || item.price || 0}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+           </div>
+           )}
+
+
+         {/* නියම බිල්පත පෙන්වන කොටස (className="receipt-box" මඟින් ප්‍රින්ට් වීමට පමණක් වෙන් කර ඇත) */}
+        <div className="receipt-box" style={{ padding: "20px", border: "1px solid #000", background: isDarkMode ? '#1e1e1e' : '#d4d3d3', color: isDarkMode ? '#fff' : '#000', boxShadow: "0 4px 8px rgba(0,0,0,0.1)" }}>
+          
+          {/* බිල්පතේ උඩම කොටස: කඩේ නම, ලිපිනය සහ දුරකථන අංකය */}
+          <div style={{ textAlign: "center", borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "8px" }}>
+            <h2 style={{ fontFamily: "'Poppins', sans-serif", fontSize: "48px", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
+              {lang === "si" ? "තරිඳු ස්ටෝර්ස්" : "Tharindu Stores"}
+            </h2>
+            <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "16px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
+              {lang === "si" ? "කොරකීන, ඌරගස්මංහන්දිය." : "Korakina ,Uragasmanhandiya."}<br/>
+              
+              0770291911<br/>
+              <b>{lang === "si" ? "ඔබේ විශ්වාසය අපේ වගකීමයි" : "Your trust is our responsibility."}</b>
+              
+            </p>
+          </div>
+
+
+          {/* බිල්පත් අංකය, අයකැමි සහ දිනය පෙන්වන කොටස (මෙතැනින් කාඩ් විස්තර ඉවත් කරන ලදී) */}
+          <div style={{ margin: "10px 0", borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "10px", fontSize: "15px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px" }}>
+              <span>{lang === "si" ? "බිල්පත් අංකය:" : "Bill No:"} <b style={{ color: isDarkMode ? '#ffb300' : '#000' }}>{billNo}</b></span>
+              <span>{lang === "si" ? "අයකැමි :" : "Cashier :"} <b style={{ color: '#27ae60' }}>{cashier}</b></span>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{lang === "si" ? "දිනය :" : "Date :"} {searchedBillData?.date ? `${searchedBillData.date} ${searchedBillData.time || ''}` : `${date} ${time}`}</span>
+              <span style={{ fontWeight: "bold", color: paymentMethod === 'Card' ? '#3498db' : '#27ae60' }}>
+                {paymentMethod}
+              </span>
+            </div>
+          </div>
+        
+          {/* බිල් අයිටම් එකතු කරන සහ පෙන්වන මේසය (Table) */}
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead>
+              <tr style={{ borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, textAlign: "left", fontSize: "20px" }}>
+                <th style={{ padding: "5px", width: "45px" }}>{lang === "si" ? "ප්‍රමාණය" : "Qty"}</th>
+                <th style={{ padding: "5px", textAlign: "center" }}>{lang === "si" ? "සදහන් මිල" : "Mkt Price"}</th>
+                <th style={{ padding: "5px", textAlign: "center" }}>{lang === "si" ? "අපේ මිල" : "Our Price"}</th>
+                <th style={{ padding: "5px", textAlign: "right" }}>{lang === "si" ? "එකතුව" : "Total"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cart.map((item, i) => (
+                <tr key={item.id || i} style={{ borderBottom: `1px dashed ${isDarkMode ? '#444' : '#ccc'}` }}>
+                  <td colSpan="4" style={{ padding: "8px 0" }}>
+                    
+                    {/* භාණ්ඩයේ නම සහ අයිටම් එක ඉවත් කිරීමට (Remove) ඇති බොත්තම */}
+                    {!searchedBill && (
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "3px" }}>
+                      <span style={{ fontWeight: "bold", color: isDarkMode ? '#fff' : 'black', fontSize: "14px" }}>
+                        {lang === "si" ? item.nameSi : item.nameEn}
+                      </span>
+                      <button 
+                        onClick={() => removeItem(i)} 
+                        title="Remove Item"
+                        style={{ background: 'transparent', border: 'none', color: '#e74c3c', cursor: 'pointer', fontSize: '16px', fontWeight: 'bold', padding: '0 5px' }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                    )}
+                    
+                   {/* ප්‍රමාණය, මාකට් ප්‍රයිස්, අපේ මිල සහ එකතුව වෙනස් කළ හැකි Input කොටු */}
+<div style={{ display: "grid", gridTemplateColumns: "55px 1fr 1fr 1fr", alignItems: "center", gap: "6px" }}>
+  {/* ප්‍රමාණය (Qty) Input එක */}
+  <input 
+    type="text" 
+    inputMode="decimal"
+    value={item.qty} 
+    ref={(el) => {
+      if (!inputRefs.current[i]) inputRefs.current[i] = {};
+      inputRefs.current[i].qty = el;
+    }}
+    onFocus={(e) => e.target.select()}
+    onChange={(e) => updateItemField(i, 'qty', e.target.value)} 
+    onKeyDown={(e) => handleTableKeyDown(e, i, 'qty')}
+    style={{ width: "50px", textAlign: "center", padding: "4px", background: "transparent", color: isDarkMode ? '#fff' : '#000', border: 'none', outline: 'none', fontSize: '15px' }} 
+  />
+
+  {/* සදහන් මිල (Market Price) Input එක - .toFixed(2) යොදා ඇත */}
+  <input 
+    type="text" 
+    inputMode="decimal"
+    value={
+      item.mktPrice !== undefined && item.mktPrice !== "" && !isNaN(item.mktPrice)
+        ? Number(item.mktPrice).toFixed(2)
+        : item.mktPrice || ""
+    } 
+    ref={(el) => {
+      if (!inputRefs.current[i]) inputRefs.current[i] = {};
+      inputRefs.current[i].mktPrice = el;
+    }}
+    onFocus={(e) => e.target.select()}
+    onChange={(e) => updateItemField(i, 'mktPrice', e.target.value)} 
+    onKeyDown={(e) => handleTableKeyDown(e, i, 'mktPrice')}
+    style={{ width: "100%", textAlign: "center", padding: "4px", background: "transparent", color: isDarkMode ? '#fff' : '#000', border: 'none', outline: 'none', fontSize: '15px' }} 
+  />
+
+  {/* අපේ මිල (Our Price) Input එක - .toFixed(2) යොදා ඇත */}
+  <input 
+    type="text" 
+    inputMode="decimal"
+    value={
+      item.ourPrice !== undefined && item.ourPrice !== "" && !isNaN(item.ourPrice)
+        ? Number(item.ourPrice).toFixed(2)
+        : item.ourPrice || ""
+    } 
+    ref={(el) => {
+      if (!inputRefs.current[i]) inputRefs.current[i] = {};
+      inputRefs.current[i].ourPrice = el;
+    }}
+    onFocus={(e) => e.target.select()}
+    onChange={(e) => updateItemField(i, 'ourPrice', e.target.value)} 
+    onKeyDown={(e) => handleTableKeyDown(e, i, 'ourPrice')}
+    style={{ width: "100%", textAlign: "center", padding: "4px", background: "transparent", color: isDarkMode ? '#fff' : '#000', border: 'none', outline: 'none', fontSize: '15px' }} 
+  />
+
+  {/* එකතුව (Total) */}
+  <span style={{ fontWeight: "bold", textAlign: "right", fontSize: "14px" }}>
+    {((parseFloat(item.ourPrice) || 0) * (parseFloat(item.qty) || 0)).toFixed(2)}
+  </span>
+</div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {/*  මුළු එකතුව, ගෙවූ මුදල සහ ඉතිරි මුදල් පෙන්වන පහළ කොටස */}
+          <div style={{ marginTop: "15px", borderTop: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingTop: "10px", fontSize: "16px" }}>
+            
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "50px", marginBottom: "4px", fontWeight: "bold" }}>
+              <span>{lang === "si" ? "මුළු එකතුව:" : "Grand Total:"}</span>
+              <span style={{ minWidth: "90px", textAlign: "right" }}>{total.toFixed(2)}</span>
+            </div>
+
+            {/* මුදල් මඟින් (Cash) ගෙවන විට පමණක් පෙන්වන කොටස */}
+            {paymentMethod === 'Cash' && (
+              <>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "50px", marginBottom: "4px" }}>
+                  <span>{lang === "si" ? "ගෙවූ මුදල:" : "Cash Given:"}</span>
+                  <span style={{ minWidth: "90px", textAlign: "right" }}>{Number(payment.cash || 0).toFixed(2)}</span>
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "50px", marginBottom: "10px", fontWeight: "bold" }}>
+                  <span>{lang === "si" ? "ඉතිරි මුදල:" : "Balance:"}</span>
+                  <span style={{ minWidth: "90px", textAlign: "right" }}>{(Number(payment.cash || 0) - total).toFixed(2)}</span>
+                </div>
+              </>
+            )}
+
+            {/* පාරිභෝගිකයාට ඉතිරි වූ මුළු ලාභය පෙන්වීම */}
+{totalSavings > 0 && (
+  <div style={{ margin: "15px 0", padding: "10px", border: `2px solid ${isDarkMode ? '#555' : '#000'}`, textAlign: "center", fontSize: "20px", background: isDarkMode ? '#2c2c2c' : '#fff' }}>
+    {lang === "si" ? `ඔබට ලැබුණු ලාභය රුපියල්` : `Your Total Savings: Rs.`}
+    <div style={{ fontWeight: "bold", fontSize: "22px", color: '#4caf50' }}>{totalSavings.toFixed(2)}</div>
+  </div>
+)}
+
+{/* Cart එකේ අයිටම් තියෙනවා නම් විතරක් (cart.length > 0) භාණ්ඩ ගණන පෙට්ටිය පෙන්වීම */}
+{cart && cart.length > 0 && (
+  <div style={{ 
+    margin: "10px 0", 
+    padding: "6px", 
+    border: `1px solid ${isDarkMode ? '#555' : '#000'}`, 
+    textAlign: "center", 
+    fontSize: "16px", 
+    fontWeight: "bold",
+    background: isDarkMode ? '#2c2c2c' : '#fff'
+  }}>
+    {lang === "si" ? `භාණ්ඩ ගණන : ${cart.length}` : `Total Items: ${cart.length}`}
+  </div>
+)}
+           
+
+            {/* ========================================== */}
+            {/* කාඩ් විස්තර බිල්පතේ මුළුමනින්ම යටටම දැමූ කොටස */}
+            {/* ========================================== */}
+            {paymentMethod === 'Card' && payment.bankName && (
+              <div style={{ marginTop: "12px", padding: "8px", borderTop: `1px dashed ${isDarkMode ? '#555' : '#000'}`, textAlign: "center", fontSize: "14px", fontWeight: "bold", color: '#3498db' }}>
+                {lang === "si" ? "කාඩ්පත් විස්තර: " : "Card Details: "} 
+                {payment.bankName} - {payment.cardType} ({payment.cardLast4})
+              </div>
+              
+            )}
+
+
+            {/* බිල්පතේ යඩම කොටස */}
+<div style={{ textAlign: "center", borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "10px" }}>
+  <h2 style={{ fontFamily: "'Poppins', sans-serif", fontWeight: "bold", fontSize: "20px", color: isDarkMode ? '#fff' : '#000', margin: "0 0 5px 0" }}>
+    {lang === "si" ? "ස්තුතියි.නැවත එන්න" : "Thank You.Come Again."}
+  </h2>
+  <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "10px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
+    POS SYSTEM by @ Layer.lk 0768930288.
+  </p>
+
+  {isDuplicate && (
+  <div style={{ textAlign: "center", fontWeight: "bold", margin: "10px 0", fontSize: "14px" }}>
+    *** DUPLICATE COPY ***
+  </div>
+)}
+
+</div>
+          </div>
+        </div>
+      </div>
+
+
+
+      {/* දකුණු පැත්තේ ක්‍රියාකාරී බොත්තම් (Action Buttons) */}
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px", height: "fit-content", width: "220px" }}>
+        
+         
+
+        {/* බිල්පත් සෙවීමට ඇති බොත්තම */}
+
+        {!searchedBill && (
+        <button onClick={() => setSearchMode(!searchMode)} style={{ padding: "15px", backgroundColor: "#27ae60", color: "white", border: "none", cursor: "pointer", borderRadius: '4px' }}>
+          Search Bill [Ctrl+S]
+        </button>
+         )}
+
+        
+        {searchMode && (
+          <div style={{ 
+            backgroundColor: "#dcdcdc", 
+            border: "2px solid #3498db", 
+            borderRadius: '12px', 
+            padding: "18px", 
+            boxShadow: "0 6px 16px rgba(0,0,0,0.25)",
+            width: "280px",
+            position: "absolute",
+            zIndex: 1000,
+            top: "120px"
+          }}>
+            <div style={{ textAlign: "center", fontWeight: "bold", fontSize: "18px", marginBottom: "15px", color: "#000", fontFamily: "sans-serif" }}>
+              Search Bill
+            </div>
+            
+            
+            <input 
+              ref={searchInputRef}
+              type="text" 
+              placeholder="Enter Bill No" 
+              value={searchBillNo} 
+              onChange={(e) => setSearchBillNo(e.target.value)} 
+              onFocus={() => setSearchFocusStep(0)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setSearchFocusStep(1);
+                }
+              }}
+              style={{ 
+                width: "100%", 
+                padding: "10px 12px", 
+                boxSizing: "border-box", 
+                background: '#ffffff', 
+                color: '#000', 
+                border: searchFocusStep === 0 ? '2px solid #2980b9' : '1px solid #777', 
+                borderRadius: '2px', 
+                marginBottom: "15px",
+                fontSize: "14px",
+                outline: "none"
+              }} 
+            />
+
+            <div style={{ display: "flex", gap: "10px" }}>
+              <button 
+                ref={searchBtnRef}
+                onClick={handleBillSearch} 
+                onFocus={() => setSearchFocusStep(1)}
+                style={{ 
+                  flex: 1, 
+                  padding: "10px", 
+                  backgroundColor: "#27ae60", 
+                  color: "white", 
+                  border: searchFocusStep === 1 ? '3px solid #111' : 'none', 
+                  cursor: "pointer", 
+                  borderRadius: '2px', 
+                  fontWeight: 'bold', 
+                  fontSize: "14px",
+                  outline: "none"
+                }}
+              >
+                Search
+              </button>
+              <button 
+                ref={exitBtnRef}
+                onClick={() => { setSearchMode(false); setSearchFocusStep(0); }} 
+                onFocus={() => setSearchFocusStep(2)}
+                style={{ 
+                  flex: 1, 
+                  padding: "10px", 
+                  backgroundColor: "#e74c3c", 
+                  color: "white", 
+                  border: searchFocusStep === 2 ? '3px solid #111' : 'none', 
+                  cursor: "pointer", 
+                  borderRadius: '2px', 
+                  fontWeight: 'bold', 
+                  fontSize: "14px",
+                  outline: "none"
+                }}
+              >
+                Exit
+              </button>
+            </div>
+          </div>
+        )}
+
+        <button onClick={() => setLang(lang === "si" ? "en" : "si")} style={{ padding: "15px", backgroundColor: "#9b59b6", color: "white", border: "none", cursor: "pointer", borderRadius: '4px' }}>
+          {lang === "si" ? "English" : "සිංහල"} [Ctrl+L]
+        </button>
+        
+        {/* කිසිම item එකක් නැතිව Next එබූ විට පෙන්වන ලස්සන Error Notification එක */}
+
+{errorMsg && (
+  <div style={{
+    backgroundColor: "#ff4d4d",
+    color: "white",
+    padding: "10px 15px",
+    borderRadius: "6px",
+    margin: "10px 0",
+    textAlign: "center",
+    fontWeight: "bold",
+    fontSize: "14px",
+    boxShadow: "0 4px 6px rgba(0,0,0,0.1)",
+    transition: "all 0.3s ease"
+  }}>
+    {errorMsg}
+  </div>
+)}
+
+{!searchedBill && (
+  <button 
+    onClick={handleNextBill} 
+    style={{ 
+      padding: "15px", 
+      backgroundColor: "orange", 
+      color: "white", 
+      border: "none", 
+      cursor: "pointer", 
+      borderRadius: '4px' 
+    }}
+  >
+    NEXT [Ctrl+N]
+  </button>
+)}
+
+        <button onClick={clearBill} style={{ padding: "15px", backgroundColor: "#e74c3c", color: "white", border: "none", cursor: "pointer", borderRadius: '4px' }}>
+          Clear Bill [Ctrl+C]
+        </button>
+
+
+        {searchedBill && (
+  <button 
+    onClick={handleRePrint} 
+    style={{ 
+      padding: "15px", 
+      backgroundColor: "#ebe718", 
+      color: "#000", 
+      border: "none", 
+      cursor: "pointer", 
+      borderRadius: '4px',
+      fontWeight: 'bold'
+    }}
+  >
+    Re Print [Ctrl+D]
+  </button>
+)}
+
+{/* HOLD BILL බටන් එක */}
+<button 
+  onClick={handleHoldBill} 
+  style={{ 
+    padding: "15px", 
+    backgroundColor: "#3498db", 
+    color: "white", 
+    border: "none", 
+    cursor: "pointer", 
+    borderRadius: '4px',
+    fontWeight: 'bold',
+    margin: '5px 0'
+  }}
+>
+  HOLD BILL [Ctrl+H]⏸️
+</button>
+{/* හෝල්ඩ් කළ බිල්පත් ඇත්නම් පමණක් 'HELD BILLS' බොත්තම පෙන්වීම */}
+{heldBills.length > 0 && (
+  <button 
+    onClick={() => setShowHeldModal(true)} 
+    style={{ 
+      padding: "15px", 
+      backgroundColor: "#9b59b6", 
+      color: "white", 
+      border: "none", 
+      cursor: "pointer", 
+      borderRadius: '4px',
+      fontWeight: 'bold',
+      margin: '5px 0'
+    }}
+  >
+    HELD BILLS [Ctrl+U] ({heldBills.length}) 📂
+  </button>
+)}
+
+      </div>
+    </div>
+
+   {/* ගෙවීම් කිරීමේ මොඩල් කවුළුව (Payment Modal) */}
+  {showModal && (
+    <div style={{ position: "fixed", top: "25%", left: "33%", background: isDarkMode ? '#1e1e1e' : '#fff', color: isDarkMode ? '#fff' : '#000', padding: "30px", border: `2px solid ${isDarkMode ? '#555' : '#333'}`, zIndex: 100, boxShadow: "0 4px 10px rgba(0,0,0,0.3)", borderRadius: '8px', width: '380px' }}>
+      
+      {/* මුළු මුදල පෙන්වන ප්‍රධාන ශීර්ෂය */}
+      <h3 style={{ margin: "0 0 15px 0" }}>
+        {lang === "si" ? "මුළු මුදල:" : "Total Amount:"} Rs. {total.toFixed(2)}
+      </h3>
+      
+      {/* ගෙවීම් ක්‍රමය තෝරාගැනීමේ ටැබ් (Cash / Card) */}
+      <div style={{ display: "flex", gap: "10px", marginBottom: "15px" }}>
+        <div style={{ flex: 1, padding: "10px", textAlign: "center", background: paymentMethod === 'Cash' ? '#27ae60' : '#555', color: "white", borderRadius: '4px', fontWeight: 'bold', border: modalStep === 0 && paymentMethod === 'Cash' ? '2px solid yellow' : 'none' }}>
+          💵 Cash {modalStep === 0 && paymentMethod === 'Cash' && ' ◄'}
+        </div>
+        <div style={{ flex: 1, padding: "10px", textAlign: "center", background: paymentMethod === 'Card' ? '#2980b9' : '#555', color: "white", borderRadius: '4px', fontWeight: 'bold', border: modalStep === 0 && paymentMethod === 'Card' ? '2px solid yellow' : 'none' }}>
+          💳 Card {modalStep === 0 && paymentMethod === 'Card' && ' ◄'}
+        </div>
+      </div>
+      <p style={{ fontSize: "12px", color: isDarkMode ? '#aaa' : '#666', margin: "0 0 10px 0" }}>💡 (Use Left/Right keys to change method, Enter to proceed)</p>
+
+      {/* මුදල් ගෙවීම් (Cash Payment) කොටස */}
+      {paymentMethod === 'Cash' && (
+        <>
+          <input 
+            type="number" 
+            ref={cashInputRef} 
+            placeholder={lang === "si" ? "ගෙවූ මුදල" : "Cash Given"} 
+            value={payment.cash || ""}
+            onChange={(e) => setPayment({ ...payment, cash: parseFloat(e.target.value) || "" })} 
+            style={{ padding: "10px", width: "100%", margin: "5px 0 10px 0", boxSizing: "border-box", background: isDarkMode ? '#333' : '#fff', color: isDarkMode ? '#fff' : '#000', border: modalStep === 1 ? '2px solid yellow' : '1px solid #555', borderRadius: '4px' }} 
+            autoFocus={modalStep === 1}
+          />
+          <h4 style={{ margin: "5px 0 15px 0" }}>
+            {lang === "si" ? "ඉතිරි මුදල:" : "Balance:"} {(Number(payment.cash || 0) - total).toFixed(2)}
+          </h4>
+        </>
+      )}
+
+      {/* කාඩ්පත් ගෙවීම් (Card Payment) කොටස */}
+      {paymentMethod === 'Card' && (
+        <div style={{ margin: "10px 0 15px 0", display: "flex", flexDirection: "column", gap: "8px" }}>
+          
+          {/* 1. කාඩ්පත් වර්ගය පෙන්වන කොටස (Light mode එකේදී නිල් පාට පසුබිම සහ සුදු අකුරු) */}
+          <div style={{ padding: "10px", background: isDarkMode ? '#333' : '#2980b9', borderRadius: '4px', border: modalStep === 1 ? '2px solid yellow' : '1px solid #555', display: "flex", justifyContent: "space-between", color: '#fff' }}>
+            <span>💳 Type: <b>{payment.cardType || "Credit Card"}</b></span>
+            <span style={{ fontSize: "12px", color: isDarkMode ? '#aaa' : '#e0e0e0' }}>(Press Left/Right)</span>
+          </div>
+
+          {/* 2. බැංකුව තෝරාගැනීමේ කොටස (Dropdown menu සමඟ) */}
+          <div style={{ position: "relative" }}>
+            <div 
+              onClick={() => setShowBankDropdown(!showBankDropdown)}
+              style={{ padding: "10px", background: isDarkMode ? '#333' : '#2980b9', color: '#fff', border: modalStep === 2 ? '2px solid yellow' : '1px solid #555', borderRadius: '4px', cursor: "pointer", fontWeight: 'bold' }}
+            >
+              {payment.bankName ? `🏦 ${payment.bankName}` : "🏦 Select Bank (Press Down Arrow)"}
+            </div>
+
+            {/* බැංකු ලැයිස්තුව (Dropdown options) */}
+            {showBankDropdown && (
+              <div style={{ position: "absolute", top: "100%", left: 0, width: "100%", background: isDarkMode ? '#222' : '#fff', border: "1px solid #555", zIndex: 10, overflowY: "auto", boxShadow: "0 4px 8px rgba(0,0,0,0.3)" }}>
+                {popularBanks.map((bank, index) => (
+                  <div 
+                    key={bank}
+                    onClick={() => { setPayment({ ...payment, bankName: bank }); setShowBankDropdown(false); setModalStep(3); }}
+                    style={{ padding: "10px 12px", borderBottom: "1px solid rgba(100,100,100,0.2)", background: index === bankSelectedIndex ? '#2980b9' : 'transparent', color: index === bankSelectedIndex ? '#fff' : (isDarkMode ? '#fff' : '#000'), cursor: "pointer" }}
+                  >
+                    {bank}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 3. කාඩ්පතේ අග අංක 4 ඇතුළත් කරන කොටස (Last 4 Digits Input) */}
+          <input 
+            ref={(input) => { 
+              if (input) {
+                if (modalStep === 3) {
+                  input.focus();
+                } else {
+                  input.blur(); 
+                }
+              }
+            }}
+            type="text" 
+            maxLength="4"
+            disabled={modalStep !== 3} 
+            placeholder={lang === "si" ? "කාඩ්පතේ අග අංක 4 (Last 4 Digits)" : "Last 4 Digits of Card"} 
+            value={payment.cardLast4 || ""}
+            onChange={(e) => setPayment({ ...payment, cardLast4: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.stopPropagation();
+                setModalStep(4); 
+              }
+            }} 
+            style={{ 
+              padding: "10px", 
+              width: "100%", 
+              boxSizing: "border-box", 
+              background: isDarkMode ? '#333' : '#2980b9', 
+              color: '#fff', // ටයිප් කරන අකුරු සුදු පාට කරයි
+              border: modalStep === 3 ? '2px solid yellow' : '1px solid #555', 
+              borderRadius: '4px',
+              opacity: modalStep === 3 ? 1 : 0.85 
+            }}
+            /* placeholder එක සුදු පාට කිරීම සඳහා inline CSS Trick එකක් */
+            className="custom-white-placeholder"
+          />
+        </div>
+      )}
+
+      {/* බිල්පත් මුದ್ರණය කිරීමට හෝ Save කිරීමට අදාළ බොත්තම් (Buttons: Yes / No) */}
+      <div style={{ display: "flex", gap: "10px", marginTop: "15px" }}>
+        
+        {/* ඔව් / Print බොත්තම */}
+        <button 
+          onClick={() => finishBilling && finishBilling(true)} 
+          style={{ 
+            flex: 1, 
+            padding: "10px", 
+            background: modalStep === 4 && yesNoSelection === 'yes' ? '#27ae60' : '#229954', 
+            color: "white", 
+            border: modalStep === 4 && yesNoSelection === 'yes' ? '3px solid yellow' : '1px solid transparent', 
+            cursor: "pointer", 
+            borderRadius: '4px', 
+            fontWeight: 'bold',
+            transform: modalStep === 4 && yesNoSelection === 'yes' ? 'scale(1.02)' : 'scale(1)',
+            transition: 'all 0.1s ease'
+          }}
+        >
+          {lang === "si" ? "ඔව් (Print)" : "Yes"} {modalStep === 4 && yesNoSelection === 'yes' && ' ◄'}
+        </button>
+
+        {/* නැත / Save Only බොත්තම */}
+        <button 
+          onClick={() => finishBilling && finishBilling(false)} 
+          style={{ 
+            flex: 1, 
+            padding: "10px", 
+            background: modalStep === 4 && yesNoSelection === 'no' ? '#c0392b' : '#b03a2e', 
+            color: "white", 
+            border: modalStep === 4 && yesNoSelection === 'no' ? '3px solid yellow' : '1px solid transparent', 
+            cursor: "pointer", 
+            borderRadius: '4px', 
+            fontWeight: 'bold',
+            transform: modalStep === 4 && yesNoSelection === 'no' ? 'scale(1.02)' : 'scale(1)',
+            transition: 'all 0.1s ease'
+          }}
+        >
+          {lang === "si" ? "නැත (Save Only)" : "No"} {modalStep === 4 && yesNoSelection === 'no' && ' ◄'}
+        </button>
+      </div>
+    </div>
+  )}
+  
+
+  {showHeldModal && (
+  <div style={{
+    position: 'fixed', top: 0, left: 0, width: '100%', height: '100%',
+    backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000
+  }}>
+    <div style={{ backgroundColor: 'white', padding: '20px', borderRadius: '8px', width: '450px', maxHeight: '80vh', overflowY: 'auto' }}>
+      <h3 style={{ marginTop: 0 }}>
+        තාවකාලිකව නැවැත්වූ බිල්පත් (Held Bills) 
+        <span style={{ fontSize: '12px', color: '#666', display: 'block', marginTop: '4px' }}>
+          💡 Up/Down keys භාවිතයෙන් තෝරා Enter ඔබන්න
+        </span>
+      </h3>
+      
+      {heldBills.length === 0 ? (
+        <p>හෝල්ඩ් කළ බිල්පත් කිසිවක් නැත.</p>
+      ) : (
+        heldBills.map((hb, index) => {
+          const isSelected = index === selectedIndex; // Arrow key එකෙන් තෝරාගෙන ඇති එකදැයි බලයි
+          return (
+            <div 
+              key={hb.id} 
+              onClick={() => handleResumeBill(hb)}
+              style={{ 
+                border: isSelected ? '2px solid #2980b9' : '1px solid #ddd', 
+                backgroundColor: isSelected ? '#ebf5fb' : 'white',
+                padding: '12px', 
+                margin: '10px 0', 
+                borderRadius: '6px', 
+                display: 'flex', 
+                justifyContent: 'space-between', 
+                alignItems: 'center',
+                cursor: 'pointer',
+                transition: 'all 0.1s ease'
+              }}
+            >
+              <div>
+                <p style={{ margin: 0, fontWeight: 'bold', color: isSelected ? '#2980b9' : '#333' }}>
+                  බිල් අංකය: #{hb.billNumber} {isSelected && '👈'}
+                </p>
+                <p style={{ margin: '3px 0 0 0', fontSize: '13px', color: '#555' }}>
+                  වේලාව: {hb.time} | අයිතම: {hb.cartItems.length}
+                </p>
+              </div>
+              <button 
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleResumeBill(hb);
+                }}
+                style={{ 
+                  padding: '8px 14px', 
+                  backgroundColor: isSelected ? '#27ae60' : '#2ecc71', 
+                  color: 'white', 
+                  border: 'none', 
+                  borderRadius: '4px', 
+                  cursor: 'pointer',
+                  fontWeight: 'bold' 
+                }}
+              >
+                Resume [Enter]
+              </button>
+            </div>
+          );
+        })
+      )}
+      
+      <button 
+        onClick={() => setShowHeldModal(false)}
+        style={{ width: '100%', padding: '10px', backgroundColor: '#e74c3c', color: 'white', border: 'none', borderRadius: '4px', marginTop: '15px', cursor: 'pointer', fontWeight: 'bold' }}
+      >
+        වසන්න (ESC)
+      </button>
+    </div>
+  </div>
+
+)}
+</div>
+);
+}
+
+export default Billing;

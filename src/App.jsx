@@ -1,0 +1,73 @@
+import React from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './AuthContext';
+import Login from './Login';
+import Sidebar from './Sidebar';
+
+// සියලුම පේජ් නිවැරදිව ඉම්පෝර්ට් කර ඇත
+import Dashboard from './Dashboard';
+import Products from './Products';
+import Purchases from './Purchases';
+import Stock from './Stock';
+import Billing from './Billing';
+import BillPay from './BillPay'; 
+import Reports from './Reports'; 
+import Settings from './Settings';
+import AddProduct from './AddProduct';
+import Expenses from './Expenses';
+import SupplierCredits from './SupplierCredits';
+import ChequeManager from './ChequeManager'; // 1. අලුතින් හැදූ ChequeManager පේජ් එක මෙතනින් ඉම්පෝර්ට් කළා
+import Employees from './Employees';
+import Attendance from './Attendance';
+import Leaves from './Leaves';
+
+
+import './App.css';
+
+function AppContent() {
+  const { user } = useAuth();
+
+  if (!user) {
+    return <Login />;
+  }
+
+  return (
+    <div className="app-container">
+      <Sidebar />
+      <div className="main-content">
+        <Routes>
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/pos" element={<Billing />} />
+          <Route path="/products" element={<Products />} />
+          <Route path="/purchases" element={<Purchases />} />
+          <Route path="/stock" element={<Stock />} />
+          <Route path="/bills" element={<Billing />} />
+          <Route path="/bill-pay" element={<BillPay />} />
+          <Route path="/reports" element={<Reports />} /> 
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/add-product" element={<AddProduct />} />
+          <Route path="/expenses" element={<Expenses />} />
+          <Route path="/supplier-credits" element={<SupplierCredits />} />
+          
+          {/* 2. අලුත් ChequeManager පේජ් එක සඳහා Route එක මෙතනට එකතු කළා */}
+          <Route path="/cheques" element={<ChequeManager />} />
+          <Route path="/employees" element={<Employees />} />
+          <Route path="/attendance" element={<Attendance />} />
+          <Route path="/leaves" element={<Leaves />} />
+          
+          <Route path="*" element={<Navigate to="/dashboard" />} />
+        </Routes>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Router>
+        <AppContent />
+      </Router>
+    </AuthProvider>
+  );
+}

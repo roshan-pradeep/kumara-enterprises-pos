@@ -1,0 +1,228 @@
+/* ==========================================
+   1. MAIN CONTAINER & LAYOUT STYLES
+   ================================---------- */
+
+/* මුළු පිටුවම (Screen එක) ආවරණය කරන ප්‍රධාන කන්ටේනරය */
+.main-container {
+  display: flex;
+  width: 100%;
+  min-height: 100vh;
+  background-color: #6a6c6e; /* පසුබිමට ලා අළු පාටක් ලබා දීම */
+}
+
+/* සයිඩ්බාර් එක හැර ඉතිරි ප්‍රදේශය කළමනාකරණය කරන කොටස */
+.content-wrapper {
+  flex: 1;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+
+/* ==========================================
+   2. HEADER SECTION STYLES
+   ================================---------- */
+
+/* ඉහළින්ම ඇති මාතෘකාව සහ භාෂා මාරු කරන බොත්තම අඩංගු පේළිය */
+.header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #fff;
+  padding: 15px 30px;
+  border-radius: 8px;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+}
+
+/* ස්ටෝර් එකේ නම පෙන්වන h1 ටැගය සඳහා */
+.store-title {
+  margin: 0;
+  font-size: 1.8rem;
+  color: #2c3e50;
+}
+
+/* සිංහල / English මාරු කරන (Language Switch) බොත්තම */
+.btn-lang {
+  background-color: #34db3c; /* නිල් පාටින් */
+  color: white;
+  border: none;
+  padding: 8px 20px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.3s;
+}
+
+.btn-lang:hover {
+  background-color: #2980b9; /* මවුස් එක ගෙනගිය විට තද නිල් වීම */
+}
+
+
+/* ==========================================
+   3. FORM CARD & INPUT FIELDS STYLES
+   ================================---------- */
+
+/* භාණ්ඩ එකතු කරන Input Fields අඩංගු ප්‍රධාන සුදු පැහැති පෙට්ටිය (Card) */
+.form-card {
+  background: rgb(226, 220, 220);
+  padding: 40px;
+  border-radius: 8px;
+  box-shadow: 0 4px 10px rgba(219, 214, 214, 0.1);
+  display: flex;
+  flex-direction: column;
+}
+
+/* පෝරමයේ නම (උදා: Add New Product) */
+.form-title {
+  margin-bottom: 30px;
+  color: #080808;
+  border-bottom: 2px solid #f0f0f0;
+  padding-bottom: 15px;
+}
+
+/* Input Fields එක ළඟ එක ළඟ පිළිවෙළකට තැබීමට */
+.form-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+/* එක් ඉන්පුට් එකක් සහ එහි ලේබලය අඩංගු සමූහය */
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* ඉන්පුට් එකට උඩින් ඇති නම (Label) */
+.form-group label {
+  font-weight: 600;
+  color: #111111;
+  font-size: 0.9rem;
+}
+
+/* අනිවාර්යයෙන් පිරවිය යුතු තැන්වල පෙන්වන රතු පාට තාරකාව (*) */
+.required {
+  color: #e74c3c;
+  font-weight: bold;
+}
+
+/* දත්ත ඇතුළත් කරන Text Inputs / Number Inputs */
+.form-group input {
+  padding: 12px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  transition: border-color 0.3s, box-shadow 0.3s;
+  font-size: 1rem;
+}
+
+/* ඉන්පුට් එක ක්ලික් කළ විට (Focus වූ විට) ලස්සන නිල් පාට අවුට්ලයින් එකක් ඒම */
+.form-group input:focus {
+  border-color: #3498db;
+  box-shadow: 0 0 5px rgba(52, 152, 219, 0.5);
+  outline: none;
+}
+
+
+/* ==========================================
+   4. GRID SIZING CLASSES (INPUT WIDTHS)
+   ================================---------- */
+
+/* මුළු පේළියම ආවරණය වන ඉන්පුට් සඳහා (Barcode, Rack No වැනි) */
+.full-width {
+  width: 100%;
+}
+
+/* පේළියකට දෙකක් බැගින් යෙදීමට (අඩක් ප්‍රමාණය) */
+.col-6 {
+  width: calc(50% - 10px);
+}
+
+/* පේළියකට තුනක් බැගින් යෙදීමට (මිල ගණන් සඳහා) */
+.col-4 {
+  width: calc(33.33% - 14px);
+}
+
+
+/* ==========================================
+   5. ACTION PANEL & BUTTONS STYLES
+   ================================---------- */
+
+/* පහළින්ම ඇති බොත්තම් (Add, Save, Exit) අඩංගු පැනලය */
+.action-panel {
+  display: flex;
+  justify-content: flex-end;
+  gap: 15px;
+  margin-top: auto; /* කන්ටේනරයේ පතුළටම තල්ලු කිරීම */
+  background: #fff;
+  padding: 15px 30px;
+  border-radius: 8px;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+}
+
+/* සාමාන්‍ය බොත්තම් සඳහා මූලික හැඩතල */
+.nav-link {
+  padding: 12px 25px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: bold;
+  font-size: 1rem;
+  transition: all 0.3s ease;
+  text-decoration: none;
+  text-align: center;
+}
+
+/* මවුස් එක ගෙනගිය විට බොත්තම මඳක් ඉස්මතු වීම */
+.nav-link:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+}
+
+.nav-link:active {
+  transform: translateY(0);
+}
+
+/* Add Product බොත්තම (කොළ පාට) */
+.btn-add {
+  background-color: #27ae60; 
+  color: white;
+}
+.btn-add:hover { background-color: #219150; }
+
+/* Save Update බොත්තම (නිල් පාට) */
+.btn-save-update {
+  background-color: #3498db; 
+  color: white;
+}
+.btn-save-update:hover { background-color: #2980b9; }
+.btn-save-update:disabled { background-color: #bdc3c7; cursor: not-allowed; transform: none; box-shadow: none; }
+
+/* Exit බොත්තම (රතු පාට) */
+.btn-exit {
+  background-color: #e74c3c; 
+  color: white;
+}
+.btn-exit:hover { background-color: #c0392b; }
+
+
+/* ==========================================
+   6. RESPONSIVE DESIGN (MOBILE / TABLET)
+   ================================---------- */
+
+/* Screen එක කුඩා වන විට (උදා: ෆෝන් වල) ඩිසයින් එක වෙනස් වීම */
+@media (max-width: 768px) {
+  .col-6, .col-4 {
+    width: 100%; /* සියලුම ඉන්පුට් සම්පූර්ණ පළලට පෙන්වීම */
+  }
+  .header-row, .action-panel {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .content-wrapper {
+    padding: 10px;
+  }
+  .form-card {
+    padding: 20px;
+  }
+}
