@@ -47,7 +47,7 @@ function AddProduct() {
     setProduct({ ...product, [name]: value });
 
     // Barcode එක හෝ නම ටයිප් කරන විට Live suggestions සෙවීම
-    if (name === "upc_code" || name === "item_name_si" || name === "item_name_en") {
+    if (name === "upc_code" ) {
       fetchLiveSuggestions(value);
     }
   };
