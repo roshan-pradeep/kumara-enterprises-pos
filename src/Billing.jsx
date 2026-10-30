@@ -1004,7 +1004,7 @@ useEffect(() => {
           
           {/* බිල්පතේ උඩම කොටස: කඩේ නම, ලිපිනය සහ දුරකථන අංකය */}
           <div style={{ textAlign: "center", borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "8px" }}>
-            <h2 style={{ fontFamily: "'Poppins', sans-serif", fontSize: "48px", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
+            <h2 style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "48px", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
               {lang === "si" ? "තරිඳු ස්ටෝර්ස්" : "Tharindu Stores"}
             </h2>
             <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "16px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
@@ -1193,6 +1193,17 @@ useEffect(() => {
   <h2 style={{ fontFamily: "'Poppins', sans-serif", fontWeight: "bold", fontSize: "20px", color: isDarkMode ? '#fff' : '#000', margin: "0 0 5px 0" }}>
     {lang === "si" ? "ස්තුතියි.නැවත එන්න" : "Thank You.Come Again."}
   </h2>
+
+  <h3 style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "15px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
+    අඩුම මිලට හොදම දේ
+  </h3>
+
+   <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "10px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
+    සිල්ලර සහ ග්‍රොසරි භාණ්ඩ, සියළුම ප්ලාස්ටික් භාණ්ඩ, සියළුම පාසැල් උපකරණ, ඇතුළු නිෂ්පාදන <br />
+     දැන් ඔබට අපෙන් ඉතා අඩු මිලට මිලදි ගතහැක.
+  </p>
+
+
   <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "10px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
     POS SYSTEM by @ Layer.lk 0768930288.
   </p>

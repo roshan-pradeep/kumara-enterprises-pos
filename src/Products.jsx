@@ -11,6 +11,14 @@ function Products() {
   const [pastedText, setPastedText] = useState("");
   const [loading, setLoading] = useState(false);
 
+  // =========================================================================
+  // 🔘 බොත්තම් පෙන්වීම සහ සඟවීම පාලනය කිරීම (Admin Buttons Hide/Show Control)
+  // =========================================================================
+  // මේක 'false' කරලා තියෙන නිසා Bulk Import සහ Delete All බොත්තම් දැන් පෙනෙන්නේ නැත.
+  // අනාගතයේදී මේ බොත්තම් දෙක නැවත පෙන්වීමට අවශ්‍ය නම්, පහත 'false' යන්න 'true' ලෙස වෙනස් කරන්න.
+  const showAdminButtons = false; // <-- වෙනස් කිරීමට: true (පෙන්වීමට) / false (සඟවීමට)
+  // =========================================================================
+
   const fetchProducts = async () => {
     try {
       const querySnapshot = await getDocs(collection(db, "products"));
@@ -134,6 +142,7 @@ function Products() {
       <h1 style={{ color: "#fff" }}>Products List</h1>
       
       <div style={{ display: "flex", gap: "10px", marginBottom: "15px", flexWrap: "wrap" }}>
+        {/* Add/Update Products බොත්තම (මෙය හැමවිටම පෙනේ) */}
         <button 
           onClick={() => navigate("/add-product")} 
           style={{ padding: "10px 20px", backgroundColor: "#007bff", color: "white", cursor: "pointer", border: "none", borderRadius: "5px" }}
@@ -141,23 +150,35 @@ function Products() {
           Add/Update Products
         </button>
 
-        <button 
-          onClick={() => setShowPasteBox(!showPasteBox)} 
-          style={{ padding: "10px 20px", backgroundColor: "#28a745", color: "white", cursor: "pointer", border: "none", borderRadius: "5px" }}
-        >
-          {showPasteBox ? "Close Import Box" : "Bulk Import (Paste from Excel)"}
-        </button>
+        {/* ------------------------------------------------------------------ */}
+        {/* 🙈 සඟවන ලද බොත්තම් කොටස (Hidden Admin Buttons Section) */}
+        {/* 'showAdminButtons' යන්න true නම් පමණක් මෙම බොත්තම් දෙක පෙනෙනු ඇත. */}
+        {/* ------------------------------------------------------------------ */}
+        {showAdminButtons && (
+          <>
+            {/* Bulk Import බොත්තම */}
+            <button 
+              onClick={() => setShowPasteBox(!showPasteBox)} 
+              style={{ padding: "10px 20px", backgroundColor: "#28a745", color: "white", cursor: "pointer", border: "none", borderRadius: "5px" }}
+            >
+              {showPasteBox ? "Close Import Box" : "Bulk Import (Paste from Excel)"}
+            </button>
 
-        <button 
-          onClick={handleDeleteAllProducts}
-          disabled={loading}
-          style={{ padding: "10px 20px", backgroundColor: "#dc3545", color: "white", cursor: "pointer", border: "none", borderRadius: "5px" }}
-        >
-          Delete All Products
-        </button>
+            {/* Delete All Products බොත්තම */}
+            <button 
+              onClick={handleDeleteAllProducts}
+              disabled={loading}
+              style={{ padding: "10px 20px", backgroundColor: "#dc3545", color: "white", cursor: "pointer", border: "none", borderRadius: "5px" }}
+            >
+              Delete All Products
+            </button>
+          </>
+        )}
+        {/* ------------------------------------------------------------------ */}
       </div>
 
-      {showPasteBox && (
+      {/* Excel Paste Box එක (ಬොත්තම් සඟවා ඇති විට මෙයද ස්වයංක්‍රීයව වැසී ඇත) */}
+      {showAdminButtons && showPasteBox && (
         <div style={{ backgroundColor: "#222", padding: "15px", borderRadius: "8px", marginBottom: "20px", border: "1px solid #444" }}>
           <h3 style={{ color: "#fff", marginTop: 0 }}>Paste Excel Data Here</h3>
           <p style={{ color: "#aaa", fontSize: "14px" }}>
