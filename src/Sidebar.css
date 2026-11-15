@@ -57,6 +57,8 @@
 .btn-purchases { background-color: #00cccc; } /* මිලදී ගැනීම් බොත්තම - සික්වොයිස් පාට */
 .btn-stock { background-color: #ccffcc; } /* තොග කළමනාකරණ බොත්තම - ලා කොළ පාට */
 .btn-billpay { background-color: #0000ff; color: white; } /* බිල්පත් ගෙවීම් බොත්තම - නිල් පාට */
+
+.btn-customers { background-color: #dbaa0a; color: black; } /*  බොත්තම - රෝස/මෙඡන්ටා පාට */
 .btn-expenses { background-color: #ff66b2; color: black; } /* වියදම් බොත්තම - රෝස/මෙඡන්ටා පාට */
 .btn-credits { background-color: #ff9933; color: black; } /* සපයන්නන්ගේ ණය බොත්තම - තැඹිලි පැහැය */
 .btn-cheques { background-color: #00ffff; color: black; } /* චෙක්පත් කළමනාකරණ බොත්තම - සියොන් (Cyan) පාට */

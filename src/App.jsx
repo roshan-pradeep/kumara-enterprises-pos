@@ -20,7 +20,7 @@ import ChequeManager from './ChequeManager'; // 1. අලුතින් හැ�
 import Employees from './Employees';
 import Attendance from './Attendance';
 import Leaves from './Leaves';
-
+import Customers from './Customers';
 
 import './App.css';
 
@@ -54,6 +54,7 @@ function AppContent() {
           <Route path="/employees" element={<Employees />} />
           <Route path="/attendance" element={<Attendance />} />
           <Route path="/leaves" element={<Leaves />} />
+          <Route path="/customers" element={<Customers />} />
           
           <Route path="*" element={<Navigate to="/dashboard" />} />
         </Routes>

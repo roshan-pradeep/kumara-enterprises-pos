@@ -36,6 +36,10 @@ export default function Sidebar() {
           e.preventDefault();
           navigate('/bill-pay');
         }
+        else if (e.key === 'F10') {
+          e.preventDefault();
+          navigate('/customers'); // 🌟 Customers / Loyalty Page route eka [Ctrl+F10]
+        }
       }
     };
 
@@ -85,6 +89,9 @@ export default function Sidebar() {
           {/* බිල්පත් ගෙවීම් [Ctrl+F9] */}
           <li><Link to="/bill-pay" className="nav-link btn-billpay" onClick={handleLinkClick}>Bill Pay <span style={{ float: 'right', fontSize: '11px', opacity: 0.7 }}>[Ctrl+F9]</span></Link></li>
 
+          {/* 🌟 කස්ටමර්ස් සහ ලෝයල්ටි කළමනාකරණය [Ctrl+F10] */}
+          <li><Link to="/customers" className="nav-link btn-customers" onClick={handleLinkClick}>CUSTOMERS <span style={{ float: 'right', fontSize: '11px', opacity: 0.7 }}>[Ctrl+F10]</span></Link></li>
+
           {/* වියදම් කළමනාකරණය */}
           <li><Link to="/expenses" className="nav-link btn-expenses" onClick={handleLinkClick}>EXPENSES (වියදම්)</Link></li>
            
@@ -102,6 +109,7 @@ export default function Sidebar() {
 
           {/* HR: නිවාඩු කළමනාකරණය */}
           <li><Link to="/leaves" className="nav-link btn-leaves" onClick={handleLinkClick}>LEAVES (නිවාඩු)</Link></li>
+          
 
           {/* පරිශීලකයා (User) 'admin' ලෙස ලොග් වී ඇත්නම් පමණක් Settings ලින්ක් එක පෙන්වයි */}
           {user?.role === 'admin' && (
