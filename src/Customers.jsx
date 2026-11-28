@@ -201,17 +201,17 @@ function Customers() {
                     </tr>
                   </thead>
                   <tbody>
-                    {bill.items && bill.items.map((item, idx) => (
-                      <tr key={idx} style={{ borderBottom: "1px dashed #333" }}>
-                        {/* 🌟 මෙන්න මෙතැන item එකේ නම විවිධ property names මඟින් ලබා ගැනීමට හරියටම සකසා ඇත */}
-                        <td style={{ padding: "6px 0" }}>
-                          {item.item_name_en || item.item_name_si || item.name || item.itemName || item.title || "Unknown Item"}
-                        </td>
-                        <td>{item.qty}</td>
-                        <td>Rs {item.ourPrice || item.price || 0}</td>
-                        <td>Rs {((item.ourPrice || item.price || 0) * item.qty).toFixed(2)}</td>
-                      </tr>
-                    ))}
+                   {bill.items && bill.items.map((item, idx) => (
+  <tr key={idx} style={{ borderBottom: "1px dashed #333" }}>
+    {/* 🌟 මෙන්න මෙතැන nameSi එක (සිංහල නම) මුලට දමා ඇත */}
+    <td style={{ padding: "8px" }}>
+      {item.nameSi || item.nameEn || item.item_name_si || item.item_name_en || item.name || item.itemName || item.title || item.product_name || item.description || "Unknown Item"}
+    </td>
+    <td>{item.qty}</td>
+    <td>Rs {item.ourPrice || item.price || 0}</td>
+    <td>Rs {((item.ourPrice || item.price || 0) * item.qty).toFixed(2)}</td>
+  </tr>
+))}
                   </tbody>
                 </table>
 

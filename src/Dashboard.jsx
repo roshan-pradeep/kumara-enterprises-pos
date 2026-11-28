@@ -2,11 +2,11 @@ import { useState, useEffect } from "react";
 import { db } from "./firebase";
 import { collection, getDocs } from "firebase/firestore";
 import { useAuth } from "./AuthContext";
-import { useNavigate } from "react-router-dom"; // 1. useNavigate ඉම්පෝර්ට් කර ඇත
+import { useNavigate } from "react-router-dom";
 
 function Dashboard() {
   const { isDarkMode, cashier } = useAuth();
-  const navigate = useNavigate(); // 2. useNavigate හෝක් එක ක්‍රියාත්මක කර ඇත
+  const navigate = useNavigate();
   
   // Stats States
   const [todaySales, setTodaySales] = useState(0);
@@ -20,7 +20,6 @@ function Dashboard() {
   // Month & Top Selling Items States
   const [allBills, setAllBills] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState(() => {
-    // ඩීෆෝල්ට් එකට වත්මන් මාසය දමයි (Format: YYYY-MM)
     const now = new Date();
     const year = now.getFullYear();
     const month = String(now.getMonth() + 1).padStart(2, '0');
@@ -30,13 +29,15 @@ function Dashboard() {
   const [monthlyRevenue, setMonthlyRevenue] = useState(0);
   const [monthlyProfit, setMonthlyProfit] = useState(0);
 
+  const [productsCostMap, setProductsCostMap] = useState({});
+
   // දත්ත ලබා ගැනීම (Fetch Dashboard Data from Firebase)
   useEffect(() => {
     const fetchDashboardData = async () => {
       try {
         setLoading(true);
 
-        // 1. Products සහ වෙනත් සම්භාවිතා Collection පරීක්ෂා කර මුළු භාණ්ඩ ගණන ගැනීම
+        // 1. Products සහ items Collection පරීක්ෂා කර මුළු භාණ්ඩ ගණන සහ කොස්ට් මැප් එක සකස් කිරීම
         let allProductsDocs = [];
         try {
           const productsSnapshot = await getDocs(collection(db, "products"));
@@ -60,68 +61,91 @@ function Dashboard() {
         allProductsDocs.forEach((doc) => {
           const data = doc.data();
           const barcode = (data.upc_code || data.barcode || data.code)?.trim();
+          
+          // 🌟 වැදගත්: මිලදීගත් මිල (Cost) පමණක් ලබා ගනී (Market price එක මඟ හරී)
+          const itemCost = parseFloat(data.cost || data.purchasePrice || data.buyingPrice || data.cost_price || 0);
+
           if (barcode) {
             productsMap[barcode] = {
-              name: data.item_name_si ? `${data.item_name_si} (${data.item_name_en || data.item_name})` : (data.item_name_en || data.item_name || "Unknown Item")
+              name: data.item_name_si ? `${data.item_name_si} (${data.item_name_en || data.item_name})` : (data.item_name_en || data.item_name || "Unknown Item"),
+              cost: itemCost
             };
           } else {
             productsMap[doc.id] = {
-              name: data.item_name_en || data.item_name || "Unknown Item"
+              name: data.item_name_en || data.item_name || "Unknown Item",
+              cost: itemCost
             };
           }
         });
 
-        // 2. Purchases (මිදීගත් තොග) ලබා ගැනීම
+        // 2. Purchases (මිදීගත් තොග) ලබා ගැනීම සහ කොස්ට් එක තවත් තහවුරු කර ගැනීම
         const purchasesSnapshot = await getDocs(collection(db, "purchases"));
         const purchaseTotals = {};
         purchasesSnapshot.docs.forEach((doc) => {
           const data = doc.data();
           const barcode = (data.barcode || data.upc)?.trim();
           const qty = parseFloat(data.qty || data.quantity) || 0;
+          const purCost = parseFloat(data.cost || data.price || data.purchasePrice || 0);
+          
           if (barcode) {
             purchaseTotals[barcode] = (purchaseTotals[barcode] || 0) + qty;
+            if (purCost > 0) {
+              if (!productsMap[barcode]) productsMap[barcode] = {};
+              productsMap[barcode].cost = purCost; 
+            }
           }
         });
 
+        setProductsCostMap(productsMap);
+
         // 3. Bills (විකුණුම් බිල්පත්) ලබා ගැනීම
-const billsSnapshot = await getDocs(collection(db, "bills"));
-const salesTotals = {};
+        const billsSnapshot = await getDocs(collection(db, "bills"));
+        const salesTotals = {};
 
-let tSales = 0;
-let tProfit = 0;
-let tBillsCount = 0;
-let billsList = [];
+        let tSales = 0;
+        let tProfit = 0;
+        let tBillsCount = 0;
+        let billsList = [];
 
-// අද දිනය හරියටම YYYY/MM/DD ෆෝමැට් එකට සකස් කරගැනීම
-const now = new Date();
-const year = now.getFullYear();
-const month = String(now.getMonth() + 1).padStart(2, '0');
-const day = String(now.getDate()).padStart(2, '0');
-const todayDateStr = `${year}/${month}/${day}`;
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = String(now.getMonth() + 1).padStart(2, '0');
+        const day = String(now.getDate()).padStart(2, '0');
+        const todayDateStr = `${year}/${month}/${day}`;
 
-billsSnapshot.docs.forEach((doc) => {
-  const bill = doc.data();
-  billsList.push({ id: doc.id, ...bill });
+        billsSnapshot.docs.forEach((doc) => {
+          const bill = doc.data();
+          billsList.push({ id: doc.id, ...bill });
 
-  // bill.date එකේ වෙලාව (Time) තිබිය හැකි නිසා, ඉඩෙන් (space) වෙන් කර මුල් කොටස (දිනය පමණක්) ලබා ගැනීම
-  // සහ "-" යෙදී ඇත්නම් "/" බවට හැරවීම
-  const billDateOnly = bill.date ? bill.date.split(' ')[0].replace(/-/g, '/') : '';
+          const billDateOnly = bill.date ? bill.date.split(' ')[0].replace(/-/g, '/') : '';
 
-  // අද දින විකුණුම් සහ ලාභය ගණනය කිරීම
-  if (billDateOnly === todayDateStr) {
-    tSales += parseFloat(bill.total || 0);
-    tBillsCount++;
+          // අද දින විකුණුම් සහ ලාභය ගණනය කිරීම
+          if (billDateOnly === todayDateStr) {
+            tSales += parseFloat(bill.total || 0);
+            tBillsCount++;
 
-    if (bill.items && Array.isArray(bill.items)) {
-      bill.items.forEach(item => {
-        const qty = parseFloat(item.qty || item.quantity || 0);
-        const sellingPrice = parseFloat(item.ourPrice || item.price || 0);
-        const costPrice = parseFloat(item.mktPrice || item.cost || 0);
-        tProfit += (sellingPrice - costPrice) * qty;
-      });
-    }
-  }
+            if (bill.items && Array.isArray(bill.items)) {
+              bill.items.forEach(item => {
+                const qty = parseFloat(item.qty || item.quantity || 0);
+                const sellingPrice = parseFloat(item.ourPrice || item.price || 0);
+                const barcode = (item.upc || item.barcode || item.code)?.trim();
+                
+                // 🌟 අයිතමයේ කොස්ට් එක බිල් එකෙන් හෝ productsMap එකෙන් ලබා ගැනීම
+                let costPrice = parseFloat(item.cost || item.purchasePrice || item.buyingPrice || item.cost_price || 0);
+                if (costPrice === 0 && barcode && productsMap[barcode]) {
+                  costPrice = productsMap[barcode].cost;
+                }
 
+                // 🔍 කන්සෝල් එකේ ලොග් කර පරීක්ෂා කිරීමට
+                console.log("Today Item:", item.nameSi || item.nameEn || item.name, "Selling:", sellingPrice, "Cost:", costPrice);
+
+                // කොස්ට් එක නිවැරදිව පවතී නම් සහ විකුණුම් මිලට වඩා අඩු නම් පමණක් ලාභය එකතු කරයි
+                if (costPrice > 0 && sellingPrice > costPrice) {
+                  tProfit += (sellingPrice - costPrice) * qty;
+                }
+              });
+            }
+          }
 
           // මුළු විකුණුම් ප්‍රමාණයන් බිල්පත් හරහා එකතු කිරීම (Stock ගණනයට)
           if (bill.items && Array.isArray(bill.items)) {
@@ -192,22 +216,26 @@ billsSnapshot.docs.forEach((doc) => {
           const bYear = String(billDateObj.getFullYear());
           const bMonth = String(billDateObj.getMonth() + 1).padStart(2, '0');
 
-          // මාසය සහ වසර සමාන නම් පමණක් ගනියි
           if (bYear === selYear && bMonth === selMonth) {
             const billTotal = parseFloat(bill.total || 0);
             totalRev += billTotal;
 
             if (bill.items && Array.isArray(bill.items)) {
               bill.items.forEach(item => {
-                // Firebase බිල්පත් වල ඇති nameSi, nameEn සහ අනෙකුත් නම් නිවැරදිව පරීක්ෂා කරයි
                 const name = item.nameSi || item.nameEn || item.item_name_si || item.item_name_en || item.item_name || item.name || item.itemNameSi || item.itemNameEn || "Unknown Item";
                 const barcode = (item.upc || item.barcode || item.code)?.trim() || name;
                 const qty = parseFloat(item.qty || item.quantity || 0);
                 const sellingPrice = parseFloat(item.ourPrice || item.price || 0);
-                const costPrice = parseFloat(item.mktPrice || item.cost || 0);
+                
+                // 🌟 මාසික ලාභය සඳහාත් නිවැරදි කොස්ට් එක ලබා ගැනීම
+                let costPrice = parseFloat(item.cost || item.purchasePrice || item.buyingPrice || item.cost_price || 0);
+                if (costPrice === 0 && barcode && productsCostMap[barcode]) {
+                  costPrice = productsCostMap[barcode].cost;
+                }
 
-                // ලාභය එකතු කිරීම
-                totalProf += (sellingPrice - costPrice) * qty;
+                if (costPrice > 0 && sellingPrice > costPrice) {
+                  totalProf += (sellingPrice - costPrice) * qty;
+                }
 
                 if (!itemSalesMap[barcode]) {
                   itemSalesMap[barcode] = {
@@ -229,9 +257,9 @@ billsSnapshot.docs.forEach((doc) => {
     setMonthlyProfit(totalProf);
 
     const sortedItems = Object.values(itemSalesMap).sort((a, b) => b.qty - a.qty);
-    setMonthlyTopItems(sortedItems.slice(0, 10)); // මුල් 10 පමණක් තෝරා ගනී
+    setMonthlyTopItems(sortedItems.slice(0, 10));
 
-  }, [selectedMonth, allBills]);
+  }, [selectedMonth, allBills, productsCostMap]);
 
   return (
     <div style={{ padding: "30px", width: "100%", minHeight: "100vh", background: isDarkMode ? '#121212' : '#f0f2f5', color: isDarkMode ? '#fff' : '#000', boxSizing: "border-box" }}>
@@ -249,12 +277,9 @@ billsSnapshot.docs.forEach((doc) => {
         </div>
       </div>
 
-      {/* ========================================== */}
-      {/* 1. Quick Summary Cards (සාරාංශ පෙට්ටි) */}
-      {/* ========================================== */}
+      {/* Quick Summary Cards */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "20px", marginBottom: "30px" }}>
         
-        {/* Today's Sales */}
         <div style={{ background: isDarkMode ? '#1e1e1e' : '#fff', padding: "20px", borderRadius: "10px", boxShadow: "0 4px 6px rgba(0,0,0,0.1)", borderLeft: "5px solid #27ae60" }}>
           <p style={{ margin: "0 0 10px 0", color: isDarkMode ? '#aaa' : '#666', fontSize: "14px", fontWeight: "bold" }}>අද දින මුළු ආදායම (Today's Sales)</p>
           <h2 style={{ margin: 0, fontSize: "24px", color: '#27ae60' }}>
@@ -262,7 +287,6 @@ billsSnapshot.docs.forEach((doc) => {
           </h2>
         </div>
 
-        {/* Today's Profit */}
         <div style={{ background: isDarkMode ? '#1e1e1e' : '#fff', padding: "20px", borderRadius: "10px", boxShadow: "0 4px 6px rgba(0,0,0,0.1)", borderLeft: "5px solid #f39c12" }}>
           <p style={{ margin: "0 0 10px 0", color: isDarkMode ? '#aaa' : '#666', fontSize: "14px", fontWeight: "bold" }}>අද දින ලාභය (Today's Profit)</p>
           <h2 style={{ margin: 0, fontSize: "24px", color: '#f39c12' }}>
@@ -270,7 +294,6 @@ billsSnapshot.docs.forEach((doc) => {
           </h2>
         </div>
 
-        {/* Today's Bills Count */}
         <div style={{ background: isDarkMode ? '#1e1e1e' : '#fff', padding: "20px", borderRadius: "10px", boxShadow: "0 4px 6px rgba(0,0,0,0.1)", borderLeft: "5px solid #2980b9" }}>
           <p style={{ margin: "0 0 10px 0", color: isDarkMode ? '#aaa' : '#666', fontSize: "14px", fontWeight: "bold" }}>අද කළ මුළු බිල්පත් (Total Bills)</p>
           <h2 style={{ margin: 0, fontSize: "24px", color: '#2980b9' }}>
@@ -278,7 +301,6 @@ billsSnapshot.docs.forEach((doc) => {
           </h2>
         </div>
 
-        {/* Low Stock Alerts */}
         <div style={{ background: isDarkMode ? '#1e1e1e' : '#fff', padding: "20px", borderRadius: "10px", boxShadow: "0 4px 6px rgba(0,0,0,0.1)", borderLeft: "5px solid #e74c3c" }}>
           <p style={{ margin: "0 0 10px 0", color: isDarkMode ? '#aaa' : '#666', fontSize: "14px", fontWeight: "bold" }}>අඩු භාණ්ඩ තොග (Low Stock)</p>
           <h2 style={{ margin: 0, fontSize: "24px", color: '#e74c3c' }}>
@@ -286,7 +308,6 @@ billsSnapshot.docs.forEach((doc) => {
           </h2>
         </div>
 
-        {/* Total Products */}
         <div style={{ background: isDarkMode ? '#1e1e1e' : '#fff', padding: "20px", borderRadius: "10px", boxShadow: "0 4px 6px rgba(0,0,0,0.1)", borderLeft: "5px solid #9b59b6" }}>
           <p style={{ margin: "0 0 10px 0", color: isDarkMode ? '#aaa' : '#666', fontSize: "14px", fontWeight: "bold" }}>ලියාපදිංචි මුළු භාණ්ඩ (Total Products)</p>
           <h2 style={{ margin: 0, fontSize: "24px", color: '#9b59b6' }}>
@@ -296,29 +317,27 @@ billsSnapshot.docs.forEach((doc) => {
 
       </div>
 
-      {/* ========================================== */}
-      {/* 2. Quick Navigation Buttons (ඉක්මන් පිවිසුම් බොත්තම්) */}
-      {/* ========================================== */}
+      {/* Quick Navigation Buttons */}
       <div style={{ marginBottom: "30px" }}>
         <h3 style={{ marginBottom: "15px", fontSize: "18px" }}>⚡ ඉක්මන් ක්‍රියාකාරකම් (Quick Actions)</h3>
         <div style={{ display: "flex", gap: "15px", flexWrap: "wrap" }}>
           
           <button 
-            onClick={() => navigate("/pos")} // 3. /pos වෙත යොමු කරයි
+            onClick={() => navigate("/pos")}
             style={{ padding: "12px 25px", background: "#27ae60", color: "white", border: "none", borderRadius: "6px", cursor: "pointer", fontWeight: "bold", fontSize: "15px", display: "flex", alignItems: "center", gap: "8px" }}
           >
             🛒 බිල්පත් නිකුත් කරන්න (Billing)
           </button>
 
           <button 
-            onClick={() => navigate("/products")} // 4. /products වෙත යොමු කරයි
+            onClick={() => navigate("/products")}
             style={{ padding: "12px 25px", background: "#2980b9", color: "white", border: "none", borderRadius: "6px", cursor: "pointer", fontWeight: "bold", fontSize: "15px", display: "flex", alignItems: "center", gap: "8px" }}
           >
             📦 අලුත් භාණ්ඩ එකතු කරන්න (Add Products)
           </button>
 
           <button 
-            onClick={() => navigate("/reports")} // 5. /reports වෙත යොමු කරයි
+            onClick={() => navigate("/reports")}
             style={{ padding: "12px 25px", background: "#8e44ad", color: "white", border: "none", borderRadius: "6px", cursor: "pointer", fontWeight: "bold", fontSize: "15px", display: "flex", alignItems: "center", gap: "8px" }}
           >
             📊 වාර්තා බලන්න (Reports)
@@ -327,14 +346,11 @@ billsSnapshot.docs.forEach((doc) => {
         </div>
       </div>
 
-      {/* ========================================== */}
-      {/* 3. Monthly Summary & Top 10 Selling Items  */}
-      {/* ========================================== */}
+      {/* Monthly Summary & Top 10 Selling Items */}
       <div style={{ background: isDarkMode ? '#1e1e1e' : '#fff', padding: "20px", borderRadius: "10px", boxShadow: "0 4px 6px rgba(0,0,0,0.1)", marginBottom: "30px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", flexWrap: "wrap", gap: "15px" }}>
           <h3 style={{ margin: 0, fontSize: "18px" }}>📅 මාසික විකුණුම් විශ්ලේෂණය (Monthly Sales Analysis)</h3>
           
-          {/* Month Picker Input */}
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
             <label style={{ fontSize: "14px", fontWeight: "bold", color: isDarkMode ? '#ccc' : '#555' }}>මාසය තෝරන්න (Select Month):</label>
             <input 
@@ -346,7 +362,6 @@ billsSnapshot.docs.forEach((doc) => {
           </div>
         </div>
 
-        {/* Selected Month Revenue & Profit Cards */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "15px", marginBottom: "25px" }}>
           <div style={{ background: isDarkMode ? '#252525' : '#f9f9f9', padding: "15px", borderRadius: "8px", border: `1px solid ${isDarkMode ? '#444' : '#e0e0e0'}` }}>
             <p style={{ margin: "0 0 5px 0", fontSize: "13px", color: isDarkMode ? '#aaa' : '#666', fontWeight: "bold" }}>තෝරාගත් මාසයේ ආදායම (Monthly Revenue)</p>
@@ -394,9 +409,7 @@ billsSnapshot.docs.forEach((doc) => {
         </div>
       </div>
 
-      {/* ========================================== */}
-      {/* 4. Recent Bills Table (මෑතකදී කළ බිල්පත් විස්තර) */}
-      {/* ========================================== */}
+      {/* Recent Bills Table */}
       <div style={{ background: isDarkMode ? '#1e1e1e' : '#fff', padding: "20px", borderRadius: "10px", boxShadow: "0 4px 6px rgba(0,0,0,0.1)" }}>
         <h3 style={{ marginTop: 0, marginBottom: "15px", fontSize: "18px" }}>📋 මෑතකදී නිකුත් කළ බිල්පත් (Recent Bills)</h3>
         

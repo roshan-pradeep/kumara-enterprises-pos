@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { db } from './firebase';
-import { collection, getDocs, addDoc } from 'firebase/firestore';
+import { collection, getDocs, addDoc, query, where, updateDoc, doc } from 'firebase/firestore';
 import './Stock.css';
 
 export default function Purchases() {
@@ -69,7 +69,7 @@ export default function Purchases() {
     setRemark('');
   };
 
-  // ඩේටා ෆයර්බේස් එකට සේව් කිරීම
+  // ඩේටා ෆයර්බේස් එකට සේව් කිරීම සහ Products වල Cost එක Update කිරීම
   const handleSave = async (e) => {
     e.preventDefault();
     if (!invoiceNo || !barcode || !price || !qty) {
@@ -78,17 +78,33 @@ export default function Purchases() {
     }
 
     try {
-      const total = parseFloat(price) * parseInt(qty);
+      const parsedPrice = parseFloat(price);
+      const total = parsedPrice * parseInt(qty);
+      const trimmedBarcode = barcode.trim();
+      
+      // 1. Purchases collection එකට අලුත් තොග මිලදී ගැනීම සේව් කිරීම
       await addDoc(collection(db, "purchases"), {
         invoiceNo,
         invoiceDate: invoiceDate || new Date().toISOString().split('T')[0],
-        barcode: barcode.trim(),
+        barcode: trimmedBarcode,
         itemName: itemName || "Unknown Item",
-        price: parseFloat(price),
+        price: parsedPrice,
+        cost: parsedPrice, // මිලදීගත් මිල cost ලෙසද සුරකිනු ලැබේ
         qty: parseInt(qty),
         total,
         remark
       });
+
+      // 🌟 2. Products collection එකේ ඇති අදාළ භාණ්ඩයේ cost එකත් මෙම නව මිලට Update කිරීම
+      const q = query(collection(db, "products"), where("upc_code", "==", trimmedBarcode));
+      const querySnapshot = await getDocs(q);
+      
+      if (!querySnapshot.empty) {
+        const productDoc = querySnapshot.docs[0];
+        await updateDoc(doc(db, "products", productDoc.id), {
+          cost: parsedPrice
+        });
+      }
 
       alert("සාර්ථකව Save විය!");
       handleClear();

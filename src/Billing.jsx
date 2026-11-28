@@ -214,6 +214,7 @@ useEffect(() => {
           nameEn: product.item_name_en || "", 
           mktPrice: parseFloat(product.price || product.mktPrice || 0), 
           ourPrice: parseFloat(product.ourPrice || product.our_price || product.wholesale_price || 0),
+          cost: parseFloat(product.cost || product.buyingPrice || product.purchasePrice || product.cost_price || 0), // 🌟 මෙය එකතු කරන්න
           qty: 1
         });
       }
@@ -441,13 +442,14 @@ useEffect(() => {
                 qty: newCart[existingIndex].qty + 1
               };
             } else {
-              newCart.push({ 
+             newCart.push({ 
                 id: productDoc.id, 
                 upc: barcode.trim(),
                 nameSi: product.item_name_si || "", 
                 nameEn: product.item_name_en || "", 
                 mktPrice: parseFloat(product.price || product.mktPrice || 0), 
                 ourPrice: parseFloat(product.ourPrice || product.our_price || product.wholesale_price || 0),
+                cost: parseFloat(product.cost || product.buyingPrice || product.purchasePrice || product.cost_price || 0), // 🌟 මෙය එකතු කරන්න
                 qty: 1
               });
             }
@@ -645,21 +647,28 @@ useEffect(() => {
     const currentSubtotal = cart.reduce((sum, item) => sum + (item.ourPrice * item.qty), 0);
     const finalBillTotal = Math.max(0, currentSubtotal - redeemedDiscount);
 
+    // 🌟 කාර්ට් එකේ අයිතම වලට cost / mktPrice නිවැරදිව ඇතුළත් කර ඩේටා සැකසීම
+    const processedCartItems = cart.map(item => ({
+      ...item,
+      // cost එක හෝ මිලදීගත් මිල නිවැරදිව ලබා දී ඇත (mktPrice හෝ cost වෙනත් නමකින් තිබුණත් අල්ල ගනී)
+      cost: Number(item.cost || item.mktPrice || item.purchasePrice || item.buyingPrice || 0)
+    }));
+
     const billData = {
       bill_no: billNo,
       date: date,
       time: time,
-      items: cart,
+      items: processedCartItems, // 👈 මෙතැනට ප්‍රොසෙස් කළ කාර්ට් එක ලබා දී ඇත
       subtotal: currentSubtotal,
       total: finalBillTotal,
-      points_discount: redeemedDiscount, // රිඩීම් කළ වට්ටම බිල් ඩේටා වලට එකතු කිරීම
+      points_discount: redeemedDiscount,
       totalSavings: (() => {
         const sub = currentSubtotal;
-        const mkt = cart.reduce((sum, item) => sum + (item.mktPrice * item.qty), 0);
+        const mkt = processedCartItems.reduce((sum, item) => sum + ((item.mktPrice || item.ourPrice || 0) * item.qty), 0);
         return mkt > sub ? mkt - sub : 0;
       })(),
       cashier: cashier, 
-      totalItemTypesCount: cart.length,
+      totalItemTypesCount: processedCartItems.length,
       paymentType: paymentMethod,
       cardDetails: paymentMethod === 'Card' ? {
         type: payment.cardType || "Credit",
@@ -700,7 +709,7 @@ useEffect(() => {
     try {
       await addDoc(collection(db, "bills"), billData);
 
-      for (const cartItem of cart) {
+      for (const cartItem of processedCartItems) {
         if (cartItem.id) {
           const productRef = doc(db, "products", cartItem.id);
           await updateDoc(productRef, {
@@ -709,7 +718,7 @@ useEffect(() => {
         }
       }
 
-      // කස්ටමර්ගේ ලෝයල්ටි පෝයින්ට්ස් (Earn & Redeem) සහ Sales ඩේටා යැවීම
+      // කස්ටමර්ගේ ලෝයල්ටි පෝයින්ට්ස් සහ Sales ඩේටා යැවීම
       if (customerPhone) {
         const currentYear = new Date().getFullYear().toString(); 
         const formattedDate = new Date().toISOString().split("T")[0]; 
@@ -752,7 +761,7 @@ useEffect(() => {
         await addDoc(collection(db, "sales"), {
           bill_no: billNo,
           customer_phone: customerPhone,
-          items: cart,
+          items: processedCartItems, // 👈 Sales වලටත් නිවැරදි cost සහිත items යවනු ලැබේ
           total_amount: finalBillTotal,
           subtotal: currentSubtotal,
           points_discount: redeemedDiscount,
@@ -769,7 +778,6 @@ useEffect(() => {
       console.error("Firestore sync error:", error);
       alert("දත්ත සුරැකීමේදී දෝෂයක් ඇති විය: " + error.message);
     }
-
   }, [cart, lang, billNo, date, time, cashier, paymentMethod, payment, phone, redeemedDiscount, redeemPointsInput]);
 
 
