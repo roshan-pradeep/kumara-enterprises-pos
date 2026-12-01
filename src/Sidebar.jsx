@@ -91,6 +91,9 @@ export default function Sidebar() {
 
           {/* 🌟 කස්ටමර්ස් සහ ලෝයල්ටි කළමනාකරණය [Ctrl+F10] */}
           <li><Link to="/customers" className="nav-link btn-customers" onClick={handleLinkClick}>CUSTOMERS <span style={{ float: 'right', fontSize: '11px', opacity: 0.7 }}>[Ctrl+F10]</span></Link></li>
+          
+          {/* Credit Book කළමනාකරණය */}
+           <li><Link to="/credit-book" className="nav-link btn-credits" onClick={handleLinkClick}>CREDIT BOOK</Link></li>
 
           {/* වියදම් කළමනාකරණය */}
           <li><Link to="/expenses" className="nav-link btn-expenses" onClick={handleLinkClick}>EXPENSES (වියදම්)</Link></li>
