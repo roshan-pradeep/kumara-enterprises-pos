@@ -61,6 +61,11 @@ const creditCustomerIdRef = useRef(null);
 const creditSaveBtnRef = useRef(null);
 const creditExitBtnRef = useRef(null);
 const [creditFocusedBtn, setCreditFocusedBtn] = useState("save"); // "save" | "exit"
+const [printReceiptData, setPrintReceiptData] = useState(null);
+// රිසිට්පතේ මෙම බිල්පතේ ණය සහ මුළු ණය පෙන්වීමට අවශ්‍ය states
+const [receiptBillCredit, setReceiptBillCredit] = useState(0);
+const [receiptTotalCredit, setReceiptTotalCredit] = useState(0);
+const [showReceiptCreditSummary, setShowReceiptCreditSummary] = useState(false);
 
   
 
@@ -648,62 +653,199 @@ useEffect(() => {
   const total = Math.max(0, subtotal - redeemedDiscount);
 
   const persistBillAndCredit = useCallback(
-    async (shouldPrint, creditInfo = null) => {
-      if (cart.length === 0) {
-        alert(lang === "si" ? "කරත්තය හිස්ය!" : "Cart is empty!");
-        return;
+  async (shouldPrint, creditInfo = null) => {
+    if (cart.length === 0) {
+      alert(lang === "si" ? "කරත්තය හිස්ය!" : "Cart is empty!");
+      return;
+    }
+
+    const customerPhone =
+      creditInfo?.customerId?.trim() ||
+      (typeof phone !== "undefined" ? phone.trim() : "");
+    const currentSubtotal = cart.reduce(
+      (sum, item) => sum + item.ourPrice * item.qty,
+      0
+    );
+    const finalBillTotal = Math.max(0, currentSubtotal - redeemedDiscount);
+
+    const processedCartItems = cart.map((item) => ({
+      ...item,
+      cost: Number(
+        item.cost || item.mktPrice || item.purchasePrice || item.buyingPrice || 0
+      ),
+    }));
+
+    const billData = {
+      bill_no: billNo,
+      date: date,
+      time: time,
+      items: processedCartItems,
+      subtotal: currentSubtotal,
+      total: finalBillTotal,
+      cash_given: Number(payment.cash || 0),
+      credit_amount: creditInfo ? Number(creditInfo.creditAmount || 0) : 0,
+      customer_id: customerPhone || null,
+      points_discount: redeemedDiscount,
+      totalSavings: (() => {
+        const sub = currentSubtotal;
+        const mkt = processedCartItems.reduce(
+          (sum, item) =>
+            sum + (item.mktPrice || item.ourPrice || 0) * item.qty,
+          0
+        );
+        return mkt > sub ? mkt - sub : 0;
+      })(),
+      cashier: cashier,
+      totalItemTypesCount: processedCartItems.length,
+      paymentType: paymentMethod,
+      cardDetails:
+        paymentMethod === "Card"
+          ? {
+              type: payment.cardType || "Credit",
+              bank: payment.bankName || "",
+              last4: payment.cardLast4 || "",
+            }
+          : null,
+    };
+
+    try {
+      await addDoc(collection(db, "bills"), billData);
+
+      let billCreditAmt = 0;
+      let latestTotalCredit = 0;
+      let shouldShowCreditOnBill = false;
+
+      if (creditInfo && Number(creditInfo.creditAmount) > 0) {
+        billCreditAmt = Number(creditInfo.creditAmount);
+        const targetCreditCustId = String(
+          creditInfo.customerId || customerPhone || ""
+        ).trim();
+
+        await addDoc(collection(db, "credits"), {
+          billNo: billNo,
+          date: date,
+          time: time,
+          customerId: targetCreditCustId,
+          creditAmount: billCreditAmt,
+          billTotal: finalBillTotal,
+          cashGiven: Number(payment.cash || 0),
+          createdAt: new Date(),
+        });
+
+        // 🌟 `credits` collection එකෙන් මේ customer ගේ සියලුම ණය එකතු කිරීම (අලුත් ණයත් ඇතුළුව)
+        if (targetCreditCustId) {
+          const allCreditsSnap = await getDocs(collection(db, "credits"));
+
+          latestTotalCredit = allCreditsSnap.docs.reduce((sum, d) => {
+            const data = d.data() || {};
+            const docCustId = String(
+              data.customerId ??
+                data.customer_id ??
+                data.phone ??
+                data.customerPhone ??
+                ""
+            ).trim();
+
+            if (docCustId === targetCreditCustId) {
+              if (
+                data.settled === true ||
+                data.isSettled === true ||
+                data.status === "paid"
+              ) {
+                return sum;
+              }
+              const amt = Number(
+                data.creditAmount ?? data.credit_amount ?? data.amount ?? 0
+              );
+              return sum + (Number.isFinite(amt) ? amt : 0);
+            }
+            return sum;
+          }, 0);
+        }
+
+        shouldShowCreditOnBill = billCreditAmt > 0 || latestTotalCredit > 0;
       }
 
-      const customerPhone =
-        creditInfo?.customerId?.trim() ||
-        (typeof phone !== "undefined" ? phone.trim() : "");
-      const currentSubtotal = cart.reduce(
-        (sum, item) => sum + item.ourPrice * item.qty,
-        0
-      );
-      const finalBillTotal = Math.max(0, currentSubtotal - redeemedDiscount);
+      if (
+        typeof setReceiptBillCredit === "function" &&
+        typeof setReceiptTotalCredit === "function" &&
+        typeof setShowReceiptCreditSummary === "function"
+      ) {
+        setReceiptBillCredit(billCreditAmt);
+        setReceiptTotalCredit(latestTotalCredit);
+        setShowReceiptCreditSummary(shouldShowCreditOnBill);
+      }
 
-      const processedCartItems = cart.map((item) => ({
-        ...item,
-        cost: Number(
-          item.cost || item.mktPrice || item.purchasePrice || item.buyingPrice || 0
-        ),
-      }));
+      for (const cartItem of processedCartItems) {
+        if (cartItem.id) {
+          const productRef = doc(db, "products", cartItem.id);
+          await updateDoc(productRef, {
+            qty: increment(-cartItem.qty),
+          });
+        }
+      }
 
-      const billData = {
-        bill_no: billNo,
-        date: date,
-        time: time,
-        items: processedCartItems,
-        subtotal: currentSubtotal,
-        total: finalBillTotal,
-        cash_given: Number(payment.cash || 0),
-        credit_amount: creditInfo ? Number(creditInfo.creditAmount || 0) : 0,
-        customer_id: customerPhone || null,
-        points_discount: redeemedDiscount,
-        totalSavings: (() => {
-          const sub = currentSubtotal;
-          const mkt = processedCartItems.reduce(
-            (sum, item) =>
-              sum + (item.mktPrice || item.ourPrice || 0) * item.qty,
-            0
+      if (customerPhone) {
+        const currentYear = new Date().getFullYear().toString();
+        const formattedDate = new Date().toISOString().split("T")[0];
+
+        const earnedPoints = Math.floor(finalBillTotal / 100);
+        const pointsRedeemedCount =
+          parseInt(redeemPointsInput) ||
+          (redeemedDiscount > 0 ? redeemedDiscount : 0);
+
+        const customerRef = doc(db, "customers", customerPhone);
+        const customerSnap = await getDoc(customerRef);
+
+        if (customerSnap.exists()) {
+          const data = customerSnap.data();
+          const lastActiveYear = data.last_year || currentYear;
+          let updatedPoints = data.total_points || 0;
+
+          if (lastActiveYear !== currentYear) {
+            updatedPoints = 0;
+          }
+
+          updatedPoints = updatedPoints - pointsRedeemedCount + earnedPoints;
+          if (updatedPoints < 0) updatedPoints = 0;
+
+          await updateDoc(customerRef, {
+            name: data.name || "Valued Customer",
+            total_points: Number(updatedPoints),
+            last_year: currentYear,
+            updated_at: formattedDate,
+          });
+        } else {
+          const initialPoints = Math.max(
+            0,
+            earnedPoints - pointsRedeemedCount
           );
-          return mkt > sub ? mkt - sub : 0;
-        })(),
-        cashier: cashier,
-        totalItemTypesCount: processedCartItems.length,
-        paymentType: paymentMethod,
-        cardDetails:
-          paymentMethod === "Card"
-            ? {
-                type: payment.cardType || "Credit",
-                bank: payment.bankName || "",
-                last4: payment.cardLast4 || "",
-              }
-            : null,
-      };
+          await setDoc(customerRef, {
+            phone: customerPhone,
+            name: "Valued Customer",
+            total_points: Number(initialPoints),
+            last_year: currentYear,
+            created_at: formattedDate,
+          });
+        }
 
+        await addDoc(collection(db, "sales"), {
+          bill_no: billNo,
+          customer_phone: customerPhone,
+          items: processedCartItems,
+          total_amount: finalBillTotal,
+          subtotal: currentSubtotal,
+          points_discount: redeemedDiscount,
+          points_redeemed: pointsRedeemedCount,
+          points_earned: earnedPoints,
+          created_at: formattedDate,
+          timestamp: new Date(),
+        });
+      }
+
+      // 🌟 Receipt state render වූ පසු print කරන්න (cart / phone reset වීමට කලින්)
       if (shouldPrint) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
         window.print();
       }
 
@@ -726,159 +868,85 @@ useEffect(() => {
       setRedeemPointsInput("");
       setRedeemedDiscount(0);
 
+      if (
+        typeof setReceiptBillCredit === "function" &&
+        typeof setReceiptTotalCredit === "function" &&
+        typeof setShowReceiptCreditSummary === "function"
+      ) {
+        setReceiptBillCredit(0);
+        setReceiptTotalCredit(0);
+        setShowReceiptCreditSummary(false);
+      }
+
       const nextNo = getNextBillNo();
       setBillNo(nextNo);
 
       setTimeout(() => {
         if (barcodeInputRef.current) barcodeInputRef.current.focus();
       }, 100);
+    } catch (error) {
+      console.error("Firestore sync error:", error);
+      alert("දත්ත සුරැකීමේදී දෝෂයක් ඇති විය: " + error.message);
+    }
+  },
+  [
+    cart,
+    lang,
+    billNo,
+    date,
+    time,
+    cashier,
+    paymentMethod,
+    payment,
+    phone,
+    redeemedDiscount,
+    redeemPointsInput,
+    getNextBillNo,
+  ]
+);
 
-      try {
-        await addDoc(collection(db, "bills"), billData);
+// 🌟 6. බිල් එක අවසන් කිරීම (Cash අඩු නම් Credit Box open කරයි)
+const finishBilling = useCallback(
+  async (shouldPrint) => {
+    if (cart.length === 0) {
+      alert(lang === "si" ? "කරත්තය හිස්ය!" : "Cart is empty!");
+      return;
+    }
 
-        if (creditInfo && Number(creditInfo.creditAmount) > 0) {
-          await addDoc(collection(db, "credits"), {
-            billNo: billNo,
-            date: date,
-            time: time,
-            customerId: creditInfo.customerId.trim(),
-            creditAmount: Number(creditInfo.creditAmount),
-            billTotal: finalBillTotal,
-            cashGiven: Number(payment.cash || 0),
-            createdAt: new Date(),
-          });
+    const currentSubtotal = cart.reduce(
+      (sum, item) => sum + item.ourPrice * item.qty,
+      0
+    );
+    const finalBillTotal = Math.max(0, currentSubtotal - redeemedDiscount);
+    const cashGiven = Number(payment.cash || 0);
+
+    if (paymentMethod === "Cash" && cashGiven < finalBillTotal) {
+      const remainingCredit = Number((finalBillTotal - cashGiven).toFixed(2));
+      setCreditPriceInput(String(remainingCredit));
+      setCreditCustomerId((phone || "").trim());
+      setCreditFocusedBtn("save");
+      setPendingPrintFlag(Boolean(shouldPrint));
+      setShowCreditBox(true);
+      setTimeout(() => {
+        if (creditCustomerIdRef.current) {
+          creditCustomerIdRef.current.focus();
+          creditCustomerIdRef.current.select();
         }
-
-        for (const cartItem of processedCartItems) {
-          if (cartItem.id) {
-            const productRef = doc(db, "products", cartItem.id);
-            await updateDoc(productRef, {
-              qty: increment(-cartItem.qty),
-            });
-          }
-        }
-
-        if (customerPhone) {
-          const currentYear = new Date().getFullYear().toString();
-          const formattedDate = new Date().toISOString().split("T")[0];
-
-          const earnedPoints = Math.floor(finalBillTotal / 100);
-          const pointsRedeemedCount =
-            parseInt(redeemPointsInput) ||
-            (redeemedDiscount > 0 ? redeemedDiscount : 0);
-
-          const customerRef = doc(db, "customers", customerPhone);
-          const customerSnap = await getDoc(customerRef);
-
-          if (customerSnap.exists()) {
-            const data = customerSnap.data();
-            const lastActiveYear = data.last_year || currentYear;
-            let updatedPoints = data.total_points || 0;
-
-            if (lastActiveYear !== currentYear) {
-              updatedPoints = 0;
-            }
-
-            updatedPoints = updatedPoints - pointsRedeemedCount + earnedPoints;
-            if (updatedPoints < 0) updatedPoints = 0;
-
-            await updateDoc(customerRef, {
-              name: data.name || "Valued Customer",
-              total_points: Number(updatedPoints),
-              last_year: currentYear,
-              updated_at: formattedDate,
-            });
-          } else {
-            const initialPoints = Math.max(
-              0,
-              earnedPoints - pointsRedeemedCount
-            );
-            await setDoc(customerRef, {
-              phone: customerPhone,
-              name: "Valued Customer",
-              total_points: Number(initialPoints),
-              last_year: currentYear,
-              created_at: formattedDate,
-            });
-          }
-
-          await addDoc(collection(db, "sales"), {
-            bill_no: billNo,
-            customer_phone: customerPhone,
-            items: processedCartItems,
-            total_amount: finalBillTotal,
-            subtotal: currentSubtotal,
-            points_discount: redeemedDiscount,
-            points_redeemed: pointsRedeemedCount,
-            points_earned: earnedPoints,
-            created_at: formattedDate,
-            timestamp: new Date(),
-          });
-        }
-      } catch (error) {
-        console.error("Firestore sync error:", error);
-        alert("දත්ත සුරැකීමේදී දෝෂයක් ඇති විය: " + error.message);
-      }
-    },
-    [
-      cart,
-      lang,
-      billNo,
-      date,
-      time,
-      cashier,
-      paymentMethod,
-      payment,
-      phone,
-      redeemedDiscount,
-      redeemPointsInput,
-      getNextBillNo,
-    ]
-  );
-
-  // 🌟 6. බිල් එක අවසන් කිරීම (Cash අඩු නම් Credit Box open කරයි)
-  const finishBilling = useCallback(
-    async (shouldPrint) => {
-      if (cart.length === 0) {
-        alert(lang === "si" ? "කරත්තය හිස්ය!" : "Cart is empty!");
-        return;
-      }
-
-      const currentSubtotal = cart.reduce(
-        (sum, item) => sum + item.ourPrice * item.qty,
-        0
-      );
-      const finalBillTotal = Math.max(0, currentSubtotal - redeemedDiscount);
-      const cashGiven = Number(payment.cash || 0);
-
-     if (paymentMethod === "Cash" && cashGiven < finalBillTotal) {
-        const remainingCredit = Number((finalBillTotal - cashGiven).toFixed(2));
-        setCreditPriceInput(String(remainingCredit));
-        setCreditCustomerId((phone || "").trim());
-        setCreditFocusedBtn("save");
-        setPendingPrintFlag(Boolean(shouldPrint));
-        setShowCreditBox(true);
-        setTimeout(() => {
-          if (creditCustomerIdRef.current) {
-            creditCustomerIdRef.current.focus();
-            creditCustomerIdRef.current.select();
-          }
-        }, 60);
-        return;
-      }
-      await persistBillAndCredit(shouldPrint, null);
-    },
-    [
-      cart,
-      lang,
-      payment.cash,
-      paymentMethod,
-      phone,
-      redeemedDiscount,
-      persistBillAndCredit,
-    ]
-  );
-
+      }, 60);
+      return;
+    }
+    await persistBillAndCredit(shouldPrint, null);
+  },
+  [
+    cart,
+    lang,
+    payment.cash,
+    paymentMethod,
+    phone,
+    redeemedDiscount,
+    persistBillAndCredit,
+  ]
+);
 
 
   // බිල්පත නැවත මුद्रණය කිරීම (Re Print)
@@ -1548,6 +1616,43 @@ useEffect(() => {
     </div>
   )}
 
+  {/* 🌟 මෙම බිල්පතේ ණය සහ මුළු ණය (Receipt Credit Summary) */}
+  {(() => {
+    const cashPaid = Number(printReceiptData?.cashGiven ?? payment?.cash ?? 0);
+    const billAmt = Number(printReceiptData?.total ?? total ?? 0);
+    const balAmt = Number(printReceiptData?.balance ?? (cashPaid - billAmt));
+
+    const rawBillCred = Number(printReceiptData?.creditAmount ?? receiptBillCredit ?? 0);
+    const thisBillCredit = rawBillCred > 0 ? rawBillCred : (balAmt < 0 ? Math.abs(balAmt) : 0);
+
+    const rawTotalCred = Number(printReceiptData?.totalCredit ?? receiptTotalCredit ?? 0);
+    const totalCreditAmt = Math.max(rawTotalCred, thisBillCredit);
+
+    if (thisBillCredit <= 0 && totalCreditAmt <= 0) return null;
+
+    return (
+      <div
+        style={{
+          marginTop: "8px",
+          paddingTop: "6px",
+          borderTop: `1px dashed ${isDarkMode ? '#555' : '#000'}`,
+          fontSize: "12px",
+          lineHeight: "1.45",
+          textAlign: "left",
+        }}
+      >
+        <div>
+          මෙම බිල්පතේ ඔබේ ණය මුදල :{" "}
+          <strong>{thisBillCredit.toFixed(2)}</strong>
+        </div>
+        <div>
+          ඔබගේ මුළු ණය මුදල :{" "}
+          <strong>{totalCreditAmt.toFixed(2)}</strong>
+        </div>
+      </div>
+    );
+  })()}
+
   {isDuplicate && (
     <div style={{ textAlign: "center", fontWeight: "bold", margin: "10px 0", fontSize: "14px" }}>
       *** DUPLICATE COPY ***
@@ -1558,7 +1663,6 @@ useEffect(() => {
           </div>
         </div>
       </div>
-
 
       {/* දකුණු පැත්තේ ක්‍රියාකාරී බොත්තම් (Action Buttons) */}
       <div style={{ display: "flex", flexDirection: "column", gap: "10px", height: "fit-content", width: "220px" }}>
