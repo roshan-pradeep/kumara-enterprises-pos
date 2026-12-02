@@ -652,7 +652,15 @@ useEffect(() => {
   const totalSavings = useMemo(() => (mktTotal > subtotal ? mktTotal - subtotal : 0), [mktTotal, subtotal]);
   const total = Math.max(0, subtotal - redeemedDiscount);
 
-  const persistBillAndCredit = useCallback(
+
+
+ const withTimeout = (promise, ms = 1500) =>
+  Promise.race([
+    promise,
+    new Promise((resolve) => setTimeout(() => resolve(null), ms)),
+  ]);
+
+const persistBillAndCredit = useCallback(
   async (shouldPrint, creditInfo = null) => {
     if (cart.length === 0) {
       alert(lang === "si" ? "කරත්තය හිස්ය!" : "Cart is empty!");
@@ -709,7 +717,7 @@ useEffect(() => {
     };
 
     try {
-      await addDoc(collection(db, "bills"), billData);
+      await withTimeout(addDoc(collection(db, "bills"), billData), 1500);
 
       let billCreditAmt = 0;
       let latestTotalCredit = 0;
@@ -721,46 +729,80 @@ useEffect(() => {
           creditInfo.customerId || customerPhone || ""
         ).trim();
 
-        await addDoc(collection(db, "credits"), {
-          billNo: billNo,
-          date: date,
-          time: time,
-          customerId: targetCreditCustId,
-          creditAmount: billCreditAmt,
-          billTotal: finalBillTotal,
-          cashGiven: Number(payment.cash || 0),
-          createdAt: new Date(),
-        });
+        await withTimeout(
+          addDoc(collection(db, "credits"), {
+            billNo: billNo,
+            date: date,
+            time: time,
+            customerId: targetCreditCustId,
+            creditAmount: billCreditAmt,
+            billTotal: finalBillTotal,
+            cashGiven: Number(payment.cash || 0),
+            createdAt: new Date(),
+          }),
+          1500
+        );
 
         // 🌟 `credits` collection එකෙන් මේ customer ගේ සියලුම ණය එකතු කිරීම (අලුත් ණයත් ඇතුළුව)
         if (targetCreditCustId) {
-          const allCreditsSnap = await getDocs(collection(db, "credits"));
+          const allCreditsSnap = await withTimeout(
+            getDocs(collection(db, "credits")),
+            1500
+          );
 
-          latestTotalCredit = allCreditsSnap.docs.reduce((sum, d) => {
-            const data = d.data() || {};
-            const docCustId = String(
-              data.customerId ??
-                data.customer_id ??
-                data.phone ??
-                data.customerPhone ??
-                ""
-            ).trim();
+          if (allCreditsSnap && allCreditsSnap.docs) {
+            latestTotalCredit = allCreditsSnap.docs.reduce((sum, d) => {
+              const data = d.data() || {};
+              const docCustId = String(
+                data.customerId ??
+                  data.customer_id ??
+                  data.phone ??
+                  data.customerPhone ??
+                  ""
+              ).trim();
 
-            if (docCustId === targetCreditCustId) {
-              if (
-                data.settled === true ||
-                data.isSettled === true ||
-                data.status === "paid"
-              ) {
-                return sum;
+              if (docCustId === targetCreditCustId) {
+                if (
+                  data.settled === true ||
+                  data.isSettled === true ||
+                  data.status === "paid"
+                ) {
+                  return sum;
+                }
+                const amt = Number(
+                  data.creditAmount ?? data.credit_amount ?? data.amount ?? 0
+                );
+                return sum + (Number.isFinite(amt) ? amt : 0);
               }
-              const amt = Number(
-                data.creditAmount ?? data.credit_amount ?? data.amount ?? 0
+              return sum;
+            }, 0);
+
+            try {
+              const cachedMap = JSON.parse(
+                localStorage.getItem("pos_last_credit_map") || "{}"
               );
-              return sum + (Number.isFinite(amt) ? amt : 0);
+              cachedMap[targetCreditCustId] = latestTotalCredit;
+              localStorage.setItem(
+                "pos_last_credit_map",
+                JSON.stringify(cachedMap)
+              );
+            } catch (_) {}
+          } else {
+            try {
+              const cachedMap = JSON.parse(
+                localStorage.getItem("pos_last_credit_map") || "{}"
+              );
+              const prevCached = Number(cachedMap[targetCreditCustId] || 0);
+              latestTotalCredit = prevCached + billCreditAmt;
+              cachedMap[targetCreditCustId] = latestTotalCredit;
+              localStorage.setItem(
+                "pos_last_credit_map",
+                JSON.stringify(cachedMap)
+              );
+            } catch (_) {
+              latestTotalCredit = billCreditAmt;
             }
-            return sum;
-          }, 0);
+          }
         }
 
         shouldShowCreditOnBill = billCreditAmt > 0 || latestTotalCredit > 0;
@@ -779,9 +821,12 @@ useEffect(() => {
       for (const cartItem of processedCartItems) {
         if (cartItem.id) {
           const productRef = doc(db, "products", cartItem.id);
-          await updateDoc(productRef, {
-            qty: increment(-cartItem.qty),
-          });
+          await withTimeout(
+            updateDoc(productRef, {
+              qty: increment(-cartItem.qty),
+            }),
+            1500
+          );
         }
       }
 
@@ -795,9 +840,9 @@ useEffect(() => {
           (redeemedDiscount > 0 ? redeemedDiscount : 0);
 
         const customerRef = doc(db, "customers", customerPhone);
-        const customerSnap = await getDoc(customerRef);
+        const customerSnap = await withTimeout(getDoc(customerRef), 1500);
 
-        if (customerSnap.exists()) {
+        if (customerSnap && customerSnap.exists()) {
           const data = customerSnap.data();
           const lastActiveYear = data.last_year || currentYear;
           let updatedPoints = data.total_points || 0;
@@ -809,38 +854,47 @@ useEffect(() => {
           updatedPoints = updatedPoints - pointsRedeemedCount + earnedPoints;
           if (updatedPoints < 0) updatedPoints = 0;
 
-          await updateDoc(customerRef, {
-            name: data.name || "Valued Customer",
-            total_points: Number(updatedPoints),
-            last_year: currentYear,
-            updated_at: formattedDate,
-          });
+          await withTimeout(
+            updateDoc(customerRef, {
+              name: data.name || "Valued Customer",
+              total_points: Number(updatedPoints),
+              last_year: currentYear,
+              updated_at: formattedDate,
+            }),
+            1500
+          );
         } else {
           const initialPoints = Math.max(
             0,
             earnedPoints - pointsRedeemedCount
           );
-          await setDoc(customerRef, {
-            phone: customerPhone,
-            name: "Valued Customer",
-            total_points: Number(initialPoints),
-            last_year: currentYear,
-            created_at: formattedDate,
-          });
+          await withTimeout(
+            setDoc(customerRef, {
+              phone: customerPhone,
+              name: "Valued Customer",
+              total_points: Number(initialPoints),
+              last_year: currentYear,
+              created_at: formattedDate,
+            }),
+            1500
+          );
         }
 
-        await addDoc(collection(db, "sales"), {
-          bill_no: billNo,
-          customer_phone: customerPhone,
-          items: processedCartItems,
-          total_amount: finalBillTotal,
-          subtotal: currentSubtotal,
-          points_discount: redeemedDiscount,
-          points_redeemed: pointsRedeemedCount,
-          points_earned: earnedPoints,
-          created_at: formattedDate,
-          timestamp: new Date(),
-        });
+        await withTimeout(
+          addDoc(collection(db, "sales"), {
+            bill_no: billNo,
+            customer_phone: customerPhone,
+            items: processedCartItems,
+            total_amount: finalBillTotal,
+            subtotal: currentSubtotal,
+            points_discount: redeemedDiscount,
+            points_redeemed: pointsRedeemedCount,
+            points_earned: earnedPoints,
+            created_at: formattedDate,
+            timestamp: new Date(),
+          }),
+          1500
+        );
       }
 
       // 🌟 Receipt state render වූ පසු print කරන්න (cart / phone reset වීමට කලින්)
@@ -947,7 +1001,6 @@ const finishBilling = useCallback(
     persistBillAndCredit,
   ]
 );
-
 
   // බිල්පත නැවත මුद्रණය කිරීම (Re Print)
   const handleRePrint = () => {
