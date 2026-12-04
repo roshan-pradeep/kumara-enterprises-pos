@@ -1574,18 +1574,44 @@ useEffect(() => {
            )}
 
 
-         {/* නියම බිල්පත පෙන්වන කොටස (className="receipt-box" මඟින් ප්‍රින්ට් වීමට පමණක් වෙන් කර ඇත) */}
+       {/* නියම බිල්පත පෙන්වන කොටස (className="receipt-box" මඟින් ප්‍රින්ට් වීමට පමණක් වෙන් කර ඇත) */}
         <div className="receipt-box" style={{ padding: "20px", border: "1px solid #000", background: isDarkMode ? '#1e1e1e' : '#d4d3d3', color: isDarkMode ? '#fff' : '#000', boxShadow: "0 4px 8px rgba(0,0,0,0.1)" }}>
           
-          {/* බිල්පතේ උඩම කොටස: කඩේ නම, ලිපිනය සහ දුරකථන අංකය */}
+          {/* බිල්පතේ උඩම කොටස: Logo, කඩේ නම, ලිපිනය සහ දුරකථන අංකය */}
           <div style={{ textAlign: "center", borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "8px" }}>
-            <h2 style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "48px", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
-              {lang === "si" ? "තරිඳු ස්ටෝර්ස්" : "Tharindu Stores"}
-            </h2>
-            <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "16px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
-              {lang === "si" ? "කොරකීන, ඌරගස්මංහන්දිය." : "Korakina ,Uragasmanhandiya."}<br/>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "center",
+                marginBottom: "-4px",
+              }}
+            >
+              <img
+                src="/logo.png"
+                alt="Shop Logo"
+                onError={(e) => {
+                  e.currentTarget.parentElement.style.display = "none";
+                }}
+                style={{
+                  maxWidth: "240px",
+                  maxHeight: "130px",
+                  width: "auto",
+                  height: "auto",
+                  display: "block",
+                  objectFit: "contain",
+                  filter: isDarkMode ? "none" : "grayscale(100%) contrast(125%)",
+                }}
+              />
+            </div>
+
+            <h2 style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "30px", lineHeight: "1.1", whiteSpace: "nowrap", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
+  {lang === "si" ? "චින්තක මෝටර්ස්" : "Chinthaka Motors"}
+</h2>
+            <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "16px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.35", margin: "0" }}>
+              {lang === "si" ? "මිරිස්වත්ත, බෙන්තොට." : "Miriswatta ,Bentota."}<br/>
               
-              0770291911<br/>
+              0342271099<br/>
               <b>{lang === "si" ? "ඔබේ විශ්වාසය අපේ වගකීමයි" : "Your trust is our responsibility."}</b>
               
             </p>
@@ -2322,13 +2348,13 @@ useEffect(() => {
         💳 Card {paymentMethod === 'Card' && ' ◄'}
       </div>
     </div>
-    
+
     <p style={{ fontSize: "12px", color: isDarkMode ? '#aaa' : '#666', margin: "0 0 10px 0" }}>💡 (Use Left/Right keys to change method, Enter to proceed)</p>
 
     {/* මුදල් ගෙවීම් (Cash Payment) කොටස */}
     {paymentMethod === 'Cash' && (
       <>
-        <input
+       <input
           type="number"
           ref={cashInputRef}
           id="cashGivenInputBox"
@@ -2351,6 +2377,11 @@ useEffect(() => {
               e.preventDefault();
               e.stopPropagation();
               setModalStep(4);
+              setTimeout(() => {
+                const targetBtnId = yesNoSelection === "no" ? "saveOnlyBtn" : "printConfirmBtn";
+                const btnEl = document.getElementById(targetBtnId);
+                if (btnEl) btnEl.focus();
+              }, 20);
             }
           }}
           style={{
@@ -2365,6 +2396,7 @@ useEffect(() => {
             ...getFocusStyle("cashGiven"),
           }}
         />
+
         <h4 style={{ margin: "5px 0 15px 0" }}>
           {lang === "si" ? "ඉතිරි මුදල:" : "Balance:"}{" "}
           {(Number(payment.cash || 0) - total).toFixed(2)}
@@ -2569,7 +2601,7 @@ useEffect(() => {
       </div>
     )}
 
-    {/* බිල්පත් මුද್ರණය කිරීමට හෝ Save කිරීමට අදාළ බොත්තම් (Buttons: Yes / No) */}
+   {/* බිල්පත් මුද್ರණය කිරීමට හෝ Save කිරීමට අදාළ බොත්තම් (Buttons: Yes / No) */}
     <div
       style={{ display: "flex", gap: "10px", marginTop: "15px" }}
       onKeyDown={(e) => {
@@ -2590,12 +2622,23 @@ useEffect(() => {
             cashInputRef.current.focus();
             cashInputRef.current.select();
           }
+        } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          e.stopPropagation();
+          setModalStep(4);
+          setYesNoSelection((prev) => (prev === "no" ? "yes" : "no"));
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
+          const shouldPrint = yesNoSelection !== "no";
+          if (finishBilling) finishBilling(shouldPrint);
         }
       }}
     >
       
      {/* ඔව් / Print බොත්තම */}
       <button
+        id="printConfirmBtn"
         type="button"
         onClick={() => finishBilling && finishBilling(true)}
         onFocus={() => setActiveModalField("printBtn")}
@@ -2629,6 +2672,7 @@ useEffect(() => {
 
       {/* නැත / Save Only බොත්තම */}
       <button
+        id="saveOnlyBtn"
         type="button"
         onClick={() => finishBilling && finishBilling(false)}
         onFocus={() => setActiveModalField("saveBtn")}
@@ -2662,6 +2706,8 @@ useEffect(() => {
     </div>
   </div>
 )}
+
+
 {showHeldModal && (
 <div style={{
   position: 'fixed', top: 0, left: 0, width: '100%', height: '100%',
