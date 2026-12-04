@@ -66,6 +66,8 @@ const [printReceiptData, setPrintReceiptData] = useState(null);
 const [receiptBillCredit, setReceiptBillCredit] = useState(0);
 const [receiptTotalCredit, setReceiptTotalCredit] = useState(0);
 const [showReceiptCreditSummary, setShowReceiptCreditSummary] = useState(false);
+const [activeModalField, setActiveModalField] = useState(null);
+const [cashMethodSelected, setCashMethodSelected] = useState(false);
 
   
 
@@ -580,28 +582,74 @@ useEffect(() => {
   const [redeemedDiscount, setRedeemedDiscount] = useState(0); 
   const redeemInputRef = useRef(null); // Redeem input එකට ෆෝකස් කරන්න
 
-  // 🔍 2. කස්ටමර්ගේ ෆෝන් නම්බර් එක ගැහුවම ඩේටාබේස් එකෙන් පොයින්ට්ස් ෆෙච් කරගැනීම
+ // 🔍 2. කස්ටමර්ගේ ෆෝන් නම්බර් එක ගැහුවම ඩේටාබේස් එකෙන් පොයින්ට්ස් ෆෙච් කරගැනීම
   const fetchCustomerPoints = async (phoneNum) => {
-    if (!phoneNum || phoneNum.trim() === "") {
+    const trimmedPhone = (phoneNum || "").trim();
+    if (!trimmedPhone) {
       setCustomerPoints(0);
       setRedeemedDiscount(0);
       return;
     }
-    try {
-      const trimmedPhone = phoneNum.trim();
-      const customerRef = doc(db, "customers", trimmedPhone);
-      const customerSnap = await getDoc(customerRef);
 
-      if (customerSnap.exists()) {
-        const data = customerSnap.data();
+    let cachedPoints = 0;
+    try {
+      const pointsMap = JSON.parse(
+        localStorage.getItem("pos_customer_points_map") || "{}"
+      );
+      const entry = pointsMap[trimmedPhone];
+      if (entry !== undefined) {
+        cachedPoints =
+          typeof entry === "object" && entry !== null
+            ? Number(entry.total_points || 0)
+            : Number(entry || 0);
+      }
+    } catch (_) {}
+
+    // Offline වුණත් cache එකේ තියෙන points මුලින්ම පෙන්වන්න
+    if (cachedPoints > 0) {
+      setCustomerPoints(cachedPoints);
+    }
+
+    try {
+      const customerRef = doc(db, "customers", trimmedPhone);
+      const customerSnap = await withTimeout(getDoc(customerRef), 500);
+
+      if (customerSnap && customerSnap.exists()) {
+        const data = customerSnap.data() || {};
+        const currentYear = new Date().getFullYear().toString();
+        const pts =
+          data.last_year && data.last_year !== currentYear
+            ? 0
+            : Number(data.total_points || 0);
+
         console.log("Customer data found:", data);
-        setCustomerPoints(data.total_points || 0);
+        setCustomerPoints(pts);
+
+        try {
+          const pointsMap = JSON.parse(
+            localStorage.getItem("pos_customer_points_map") || "{}"
+          );
+          pointsMap[trimmedPhone] = {
+            name: data.name || "Valued Customer",
+            total_points: pts,
+            last_year: data.last_year || currentYear,
+          };
+          localStorage.setItem(
+            "pos_customer_points_map",
+            JSON.stringify(pointsMap)
+          );
+        } catch (_) {}
       } else {
-        console.log("Customer not found!");
-        setCustomerPoints(0);
+        console.log("Customer not found in Firestore!");
+        if (cachedPoints === 0) {
+          setCustomerPoints(0);
+        }
       }
     } catch (error) {
       console.error("Error fetching customer points:", error);
+      if (cachedPoints === 0) {
+        setCustomerPoints(0);
+      }
     }
   };
 
@@ -654,7 +702,7 @@ useEffect(() => {
 
 
 
- const withTimeout = (promise, ms = 1500) =>
+const withTimeout = (promise, ms = 500) =>
   Promise.race([
     promise,
     new Promise((resolve) => setTimeout(() => resolve(null), ms)),
@@ -818,17 +866,31 @@ const persistBillAndCredit = useCallback(
         setShowReceiptCreditSummary(shouldShowCreditOnBill);
       }
 
-      for (const cartItem of processedCartItems) {
-        if (cartItem.id) {
-          const productRef = doc(db, "products", cartItem.id);
-          await withTimeout(
-            updateDoc(productRef, {
-              qty: increment(-cartItem.qty),
-            }),
-            1500
-          );
-        }
+      if (
+        typeof setReceiptBillCredit === "function" &&
+        typeof setReceiptTotalCredit === "function" &&
+        typeof setShowReceiptCreditSummary === "function"
+      ) {
+        setReceiptBillCredit(billCreditAmt);
+        setReceiptTotalCredit(latestTotalCredit);
+        setShowReceiptCreditSummary(shouldShowCreditOnBill);
       }
+
+      // 🌟 සියලුම items වල stock qty එක parallel විදිහට වේගයෙන් අඩු කිරීම
+      await withTimeout(
+        Promise.allSettled(
+          processedCartItems
+            .filter((item) => item.id)
+            .map((item) =>
+              updateDoc(doc(db, "products", item.id), {
+                qty: increment(-item.qty),
+              })
+            )
+        ),
+        600
+      );
+
+      
 
       if (customerPhone) {
         const currentYear = new Date().getFullYear().toString();
@@ -839,48 +901,84 @@ const persistBillAndCredit = useCallback(
           parseInt(redeemPointsInput) ||
           (redeemedDiscount > 0 ? redeemedDiscount : 0);
 
+        let pointsMap = {};
+        try {
+          pointsMap = JSON.parse(
+            localStorage.getItem("pos_customer_points_map") || "{}"
+          );
+        } catch (_) {}
+
         const customerRef = doc(db, "customers", customerPhone);
-        const customerSnap = await withTimeout(getDoc(customerRef), 1500);
+        const customerSnap = await withTimeout(getDoc(customerRef), 500);
+
+        let basePoints = 0;
+        let lastActiveYear = currentYear;
+        let customerName = "Valued Customer";
+        let customerExists = false;
 
         if (customerSnap && customerSnap.exists()) {
-          const data = customerSnap.data();
-          const lastActiveYear = data.last_year || currentYear;
-          let updatedPoints = data.total_points || 0;
-
-          if (lastActiveYear !== currentYear) {
-            updatedPoints = 0;
+          const data = customerSnap.data() || {};
+          customerExists = true;
+          customerName = data.name || "Valued Customer";
+          lastActiveYear = data.last_year || currentYear;
+          basePoints = Number(data.total_points || 0);
+        } else if (pointsMap[customerPhone] !== undefined) {
+          // 🌟 Offline fallback: කලින් cache වුණු customer points ගැනීම
+          const cached = pointsMap[customerPhone];
+          if (typeof cached === "object" && cached !== null) {
+            customerExists = true;
+            customerName = cached.name || "Valued Customer";
+            lastActiveYear = cached.last_year || currentYear;
+            basePoints = Number(cached.total_points || 0);
+          } else {
+            customerExists = true;
+            basePoints = Number(cached || 0);
           }
+        }
 
-          updatedPoints = updatedPoints - pointsRedeemedCount + earnedPoints;
-          if (updatedPoints < 0) updatedPoints = 0;
+        let updatedPoints = customerExists ? basePoints : 0;
+        if (lastActiveYear !== currentYear) {
+          updatedPoints = 0;
+        }
+        updatedPoints = updatedPoints - pointsRedeemedCount + earnedPoints;
+        if (updatedPoints < 0) updatedPoints = 0;
 
-          await withTimeout(
-            updateDoc(customerRef, {
-              name: data.name || "Valued Customer",
+        // Local cache එක වහාම update කිරීම (offline/online දෙකටම)
+        try {
+          pointsMap[customerPhone] = {
+            name: customerName,
+            total_points: Number(updatedPoints),
+            last_year: currentYear,
+            updated_at: formattedDate,
+          };
+          localStorage.setItem(
+            "pos_customer_points_map",
+            JSON.stringify(pointsMap)
+          );
+        } catch (_) {}
+
+        const customerPayload = customerExists
+          ? {
+              name: customerName,
               total_points: Number(updatedPoints),
               last_year: currentYear,
               updated_at: formattedDate,
-            }),
-            1500
-          );
-        } else {
-          const initialPoints = Math.max(
-            0,
-            earnedPoints - pointsRedeemedCount
-          );
-          await withTimeout(
-            setDoc(customerRef, {
+            }
+          : {
               phone: customerPhone,
               name: "Valued Customer",
-              total_points: Number(initialPoints),
+              total_points: Number(updatedPoints),
               last_year: currentYear,
               created_at: formattedDate,
-            }),
-            1500
-          );
-        }
+            };
 
-        await withTimeout(
+        // Background/fast sync (print එක delay නොකර)
+        const syncPromise = customerExists
+          ? updateDoc(customerRef, customerPayload)
+          : setDoc(customerRef, customerPayload);
+        withTimeout(syncPromise, 500);
+
+        withTimeout(
           addDoc(collection(db, "sales"), {
             bill_no: billNo,
             customer_phone: customerPhone,
@@ -893,10 +991,11 @@ const persistBillAndCredit = useCallback(
             created_at: formattedDate,
             timestamp: new Date(),
           }),
-          1500
+          500
         );
       }
 
+      
       // 🌟 Receipt state render වූ පසු print කරන්න (cart / phone reset වීමට කලින්)
       if (shouldPrint) {
         await new Promise((resolve) => setTimeout(resolve, 100));
@@ -989,6 +1088,7 @@ const finishBilling = useCallback(
       }, 60);
       return;
     }
+
     await persistBillAndCredit(shouldPrint, null);
   },
   [
@@ -1001,6 +1101,19 @@ const finishBilling = useCallback(
     persistBillAndCredit,
   ]
 );
+
+const getFocusStyle = (fieldName) =>
+  activeModalField === fieldName
+    ? {
+        border: "2px solid #facc15",
+        boxShadow: "0 0 0 3px rgba(250, 204, 21, 0.35)",
+        outline: "none",
+      }
+    : {
+        boxShadow: "none",
+        outline: "none",
+      };
+      
 
   // බිල්පත නැවත මුद्रණය කිරීම (Re Print)
   const handleRePrint = () => {
@@ -1671,6 +1784,9 @@ useEffect(() => {
 
   {/* 🌟 මෙම බිල්පතේ ණය සහ මුළු ණය (Receipt Credit Summary) */}
   {(() => {
+    const method = printReceiptData?.paymentMethod ?? paymentMethod;
+    if (method === "Card") return null;
+
     const cashPaid = Number(printReceiptData?.cashGiven ?? payment?.cash ?? 0);
     const billAmt = Number(printReceiptData?.total ?? total ?? 0);
     const balAmt = Number(printReceiptData?.balance ?? (cashPaid - billAmt));
@@ -1934,14 +2050,18 @@ useEffect(() => {
         placeholder="උදා: 0712345678"
         value={phone || ""}
         onChange={(e) => setPhone(e.target.value)}
+        onFocus={() => setActiveModalField("phone")}
+        onBlur={() =>
+          setActiveModalField((prev) => (prev === "phone" ? null : prev))
+        }
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          if (e.key === "Enter") {
             e.preventDefault();
             e.stopPropagation();
-            setModalStep(0); 
+            setModalStep(0);
             const cashCardDiv = document.getElementById("cashCardContainerDiv");
             if (cashCardDiv) cashCardDiv.focus();
-          } else if (e.key === 'ArrowDown') {
+          } else if (e.key === "ArrowDown") {
             e.preventDefault();
             if (customerPoints > 0 && redeemInputRef.current) {
               redeemInputRef.current.focus();
@@ -1952,9 +2072,20 @@ useEffect(() => {
             }
           }
         }}
-        style={{ width: "100%", padding: "8px", boxSizing: "border-box", background: isDarkMode ? '#333' : '#fff', color: isDarkMode ? '#fff' : '#000', border: "1px solid #77f", borderRadius: '4px' }}
+        style={{
+          width: "100%",
+          padding: "8px",
+          boxSizing: "border-box",
+          background: isDarkMode ? "#333" : "#fff",
+          color: isDarkMode ? "#fff" : "#000",
+          border: "1px solid #77f",
+          borderRadius: "4px",
+          ...getFocusStyle("phone"),
+        }}
       />
     </div>
+
+
 
    {/* 🌟 2. Loyalty Points සහ Redeem Section එක */}
    {phone && phone.trim().length > 0 && (
@@ -1965,32 +2096,41 @@ useEffect(() => {
        
        {customerPoints > 0 && redeemedDiscount === 0 && (
          <div style={{ display: "flex", gap: "8px" }}>
-
-          <input 
+<input
             ref={redeemInputRef}
             id="pointsRedeemInputBox"
-            type="number" 
-            placeholder="Points to redeem..." 
+            type="number"
+            placeholder="Points to redeem..."
             value={redeemPointsInput}
             onChange={(e) => setRedeemPointsInput(e.target.value)}
+            onFocus={() => setActiveModalField("pointsInput")}
+            onBlur={() =>
+              setActiveModalField((prev) =>
+                prev === "pointsInput" ? null : prev
+              )
+            }
             onKeyDown={(e) => {
-              if (e.key === 'ArrowRight') {
+              if (e.key === "ArrowRight") {
                 e.preventDefault();
                 const redeemBtn = document.getElementById("redeemActionButton");
                 if (redeemBtn) redeemBtn.focus();
-              } else if (e.key === 'ArrowDown') {
+              } else if (e.key === "ArrowDown") {
                 e.preventDefault();
                 const cashCardDiv = document.getElementById("cashCardContainerDiv");
                 if (cashCardDiv) cashCardDiv.focus();
-              } else if (e.key === 'ArrowUp') {
+              } else if (e.key === "ArrowUp") {
                 e.preventDefault();
                 if (phoneInputRef.current) {
                   phoneInputRef.current.focus();
                   phoneInputRef.current.select();
                 }
-              } else if (e.key === 'Enter') {
+              } else if (e.key === "Enter") {
                 e.preventDefault();
-                if (redeemPointsInput && redeemPointsInput.trim() !== "" && parseInt(redeemPointsInput) > 0) {
+                if (
+                  redeemPointsInput &&
+                  redeemPointsInput.trim() !== "" &&
+                  parseInt(redeemPointsInput) > 0
+                ) {
                   handleRedeemPoints();
                 }
                 if (cashInputRef.current) {
@@ -1999,46 +2139,71 @@ useEffect(() => {
                 }
               }
             }}
-            style={{ padding: "6px", width: "140px", borderRadius: "4px", background: isDarkMode ? "#333" : "#fff", color: isDarkMode ? "#fff" : "#000", border: "1px solid #77f", fontSize: "13px" }}
+            style={{
+              padding: "6px",
+              width: "140px",
+              borderRadius: "4px",
+              background: isDarkMode ? "#333" : "#fff",
+              color: isDarkMode ? "#fff" : "#000",
+              border: "1px solid #77f",
+              fontSize: "13px",
+              ...getFocusStyle("pointsInput"),
+            }}
           />
 
-           {/* 🌟 Redeem Button එක */}
-           <button 
-             id="redeemActionButton"
-             type="button"
-             onClick={() => {
-               handleRedeemPoints();
-               if (cashInputRef.current) {
-                 cashInputRef.current.focus();
-                 cashInputRef.current.select();
-               }
-             }}
-             onKeyDown={(e) => {
-               if (e.key === 'Enter' || e.key === ' ') {
-                 e.preventDefault();
-                 handleRedeemPoints();
-                 if (cashInputRef.current) {
-                   cashInputRef.current.focus();
-                   cashInputRef.current.select();
-                 }
-               } else if (e.key === 'ArrowUp') {
-                 e.preventDefault();
-                 if (redeemInputRef.current) {
-                   redeemInputRef.current.focus();
-                   redeemInputRef.current.select();
-                 }
-               } else if (e.key === 'ArrowDown') {
-                 e.preventDefault();
-                 const cashCardDiv = document.getElementById("cashCardContainerDiv");
-                 if (cashCardDiv) cashCardDiv.focus();
-               }
-             }}
-             style={{ padding: "6px 12px", background: "#e74c3c", color: "#fff", border: "none", borderRadius: "4px", cursor: "pointer", fontWeight: "bold", fontSize: "12px" }}
-           >
-             Redeem
-           </button>
-         </div>
-       )}
+          {/* 🌟 Redeem Button එක */}
+          <button
+            id="redeemActionButton"
+            type="button"
+            onFocus={() => setActiveModalField("redeemBtn")}
+            onBlur={() =>
+              setActiveModalField((prev) => (prev === "redeemBtn" ? null : prev))
+            }
+            onClick={() => {
+              handleRedeemPoints();
+              if (cashInputRef.current) {
+                cashInputRef.current.focus();
+                cashInputRef.current.select();
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleRedeemPoints();
+                if (cashInputRef.current) {
+                  cashInputRef.current.focus();
+                  cashInputRef.current.select();
+                }
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                if (redeemInputRef.current) {
+                  redeemInputRef.current.focus();
+                  redeemInputRef.current.select();
+                }
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                const cashCardDiv = document.getElementById("cashCardContainerDiv");
+                if (cashCardDiv) cashCardDiv.focus();
+              }
+            }}
+            style={{
+              padding: "6px 12px",
+              background: "#e74c3c",
+              color: "#fff",
+              border: "none",
+              borderRadius: "4px",
+              cursor: "pointer",
+              fontWeight: "bold",
+              fontSize: "12px",
+              ...getFocusStyle("redeemBtn"),
+            }}
+          >
+            Redeem
+          </button>
+        </div>
+      )}
+
+
 
        {redeemedDiscount > 0 && (
          <div style={{ color: "#2ecc71", fontSize: "13px", marginTop: "5px", fontWeight: "bold", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -2059,10 +2224,12 @@ useEffect(() => {
       {lang === "si" ? "මුළු මුදල:" : "Total Amount:"} Rs. {total.toFixed(2)}
     </h3>
     
-    {/* ගෙවීම් ක්‍රමය තෝරාගැනීමේ ටැබ් (Cash / Card) - Highlight පාලනය */}
+  {/* ගෙවීම් ක්‍රමය තෝරාගැනීමේ ටැබ් (Cash / Card) - Highlight පාලනය */}
     <div 
       id="cashCardContainerDiv"
       tabIndex="0"
+      onFocus={() => setActiveModalField("cashCard")}
+      onBlur={() => setActiveModalField((prev) => (prev === "cashCard" ? null : prev))}
       onKeyDown={(e) => {
         if (e.key === 'ArrowUp') {
           e.preventDefault();
@@ -2078,99 +2245,227 @@ useEffect(() => {
         } else if (e.key === 'ArrowDown') {
           e.preventDefault();
           e.stopPropagation();
-          if (cashInputRef.current) {
+          if (paymentMethod === "Card") {
+            setModalStep(0);
+            setTimeout(() => {
+              const typeBox = document.getElementById("cardTypeSelectBox");
+              if (typeBox) typeBox.focus();
+            }, 30);
+          } else if (cashInputRef.current) {
             cashInputRef.current.focus();
             cashInputRef.current.select();
           }
         } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault();
+          setCashMethodSelected(true);
+          setActiveModalField("cashCard");
           setPaymentMethod(prev => (prev === "Cash" ? "Card" : "Cash"));
         }
       }}
       style={{ display: "flex", gap: "10px", marginBottom: "15px", outline: "none", cursor: "pointer" }}
     >
-      {/* Cash Button - Select වී ඇත්නම් පමණක් කහ පාට බෝඩර් එක පෙන්වයි */}
-      <div style={{ 
-        flex: 1, 
-        padding: "10px", 
-        textAlign: "center", 
-        background: paymentMethod === 'Cash' ? '#27ae60' : '#555', 
-        color: "white", 
-        borderRadius: '4px', 
-        fontWeight: 'bold', 
-        border: paymentMethod === 'Cash' ? '2px solid yellow' : '1px solid transparent' 
-      }}>
+      {/* Cash Button - Select කළාම පමණක් Yellow Border */}
+      <div
+        onClick={() => {
+          setPaymentMethod("Cash");
+          setCashMethodSelected(true);
+          setActiveModalField("cashCard");
+        }}
+        style={{ 
+          flex: 1, 
+          padding: "10px", 
+          textAlign: "center", 
+          background: paymentMethod === 'Cash' ? '#27ae60' : '#555', 
+          color: "white", 
+          borderRadius: '4px', 
+          fontWeight: 'bold', 
+          border: cashMethodSelected && paymentMethod === 'Cash' ? '3px solid #facc15' : '2px solid transparent',
+          boxShadow: cashMethodSelected && paymentMethod === 'Cash' ? '0 0 0 2px rgba(250, 204, 21, 0.35)' : 'none',
+          outline: 'none',
+          transition: 'all 0.1s ease'
+        }}
+      >
         💵 Cash {paymentMethod === 'Cash' && ' ◄'}
       </div>
 
-      {/* Card Button - Select වී ඇත්නම් පමණක් කහ පාට බෝඩර් එක පෙන්වයි */}
-      <div style={{ 
-        flex: 1, 
-        padding: "10px", 
-        textAlign: "center", 
-        background: paymentMethod === 'Card' ? '#2980b9' : '#555', 
-        color: "white", 
-        borderRadius: '4px', 
-        fontWeight: 'bold', 
-        border: paymentMethod === 'Card' ? '2px solid yellow' : '1px solid transparent' 
-      }}>
+      {/* Card Button - Select කළාම පමණක් Yellow Border */}
+      <div
+        onClick={() => {
+          setPaymentMethod("Card");
+          setCashMethodSelected(true);
+          setActiveModalField("cashCard");
+        }}
+        style={{ 
+          flex: 1, 
+          padding: "10px", 
+          textAlign: "center", 
+          background: paymentMethod === 'Card' ? '#2980b9' : '#555', 
+          color: "white", 
+          borderRadius: '4px', 
+          fontWeight: 'bold', 
+          border: cashMethodSelected && paymentMethod === 'Card' ? '3px solid #facc15' : '2px solid transparent',
+          boxShadow: cashMethodSelected && paymentMethod === 'Card' ? '0 0 0 2px rgba(250, 204, 21, 0.35)' : 'none',
+          outline: 'none',
+          transition: 'all 0.1s ease'
+        }}
+      >
         💳 Card {paymentMethod === 'Card' && ' ◄'}
       </div>
     </div>
-
+    
     <p style={{ fontSize: "12px", color: isDarkMode ? '#aaa' : '#666', margin: "0 0 10px 0" }}>💡 (Use Left/Right keys to change method, Enter to proceed)</p>
 
     {/* මුදල් ගෙවීම් (Cash Payment) කොටස */}
     {paymentMethod === 'Cash' && (
       <>
-        <input 
-          type="number" 
-          ref={cashInputRef} 
+        <input
+          type="number"
+          ref={cashInputRef}
           id="cashGivenInputBox"
-          placeholder={lang === "si" ? "ගෙවූ මුදල" : "Cash Given"} 
+          placeholder={lang === "si" ? "ගෙවූ මුදල" : "Cash Given"}
           value={payment.cash || ""}
           onChange={(e) => setPayment({ ...payment, cash: e.target.value })}
+          onFocus={() => setActiveModalField("cashGiven")}
+          onBlur={() =>
+            setActiveModalField((prev) => (prev === "cashGiven" ? null : prev))
+          }
           onKeyDown={(e) => {
-            if (e.key === 'ArrowUp') {
+            if (e.key === "ArrowUp") {
               e.preventDefault();
               e.stopPropagation();
               const cashCardDiv = document.getElementById("cashCardContainerDiv");
               if (cashCardDiv) {
                 cashCardDiv.focus();
               }
-            } else if (e.key === 'ArrowDown') {
+            } else if (e.key === "ArrowDown") {
               e.preventDefault();
               e.stopPropagation();
             }
           }}
-          style={{ padding: "10px", width: "100%", margin: "5px 0 10px 0", boxSizing: "border-box", background: isDarkMode ? '#333' : '#fff', color: isDarkMode ? '#fff' : '#000', border: '1px solid #555', borderRadius: '4px' }} 
+          style={{
+            padding: "10px",
+            width: "100%",
+            margin: "5px 0 10px 0",
+            boxSizing: "border-box",
+            background: isDarkMode ? "#333" : "#fff",
+            color: isDarkMode ? "#fff" : "#000",
+            border: "1px solid #555",
+            borderRadius: "4px",
+            ...getFocusStyle("cashGiven"),
+          }}
         />
         <h4 style={{ margin: "5px 0 15px 0" }}>
-          {lang === "si" ? "ඉතිරි මුදල:" : "Balance:"} {(Number(payment.cash || 0) - total).toFixed(2)}
+          {lang === "si" ? "ඉතිරි මුදල:" : "Balance:"}{" "}
+          {(Number(payment.cash || 0) - total).toFixed(2)}
         </h4>
       </>
     )}
-
-  
-
-  
-  
 
     {/* කාඩ්පත් ගෙවීම් (Card Payment) කොටස */}
     {paymentMethod === 'Card' && (
       <div style={{ margin: "10px 0 15px 0", display: "flex", flexDirection: "column", gap: "8px" }}>
         
         {/* 1. කාඩ්පත් වර්ගය පෙන්වන කොටස */}
-        <div style={{ padding: "10px", background: isDarkMode ? '#333' : '#2980b9', borderRadius: '4px', border: modalStep === 0 ? '2px solid yellow' : '1px solid #555', display: "flex", justifyContent: "space-between", color: '#fff' }}>
+        <div
+          id="cardTypeSelectBox"
+          tabIndex="0"
+          onClick={() => {
+            setModalStep(0);
+            setPayment((prev) => ({
+              ...prev,
+              cardType: prev.cardType === "Debit Card" ? "Credit Card" : "Debit Card",
+            }));
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              e.stopPropagation();
+              setModalStep(0);
+              setPayment((prev) => ({
+                ...prev,
+                cardType: prev.cardType === "Debit Card" ? "Credit Card" : "Debit Card",
+              }));
+            } else if (e.key === "ArrowDown" || e.key === "Enter") {
+              e.preventDefault();
+              e.stopPropagation();
+              setModalStep(2);
+              setShowBankDropdown(true);
+              setTimeout(() => {
+                const bankBox = document.getElementById("cardBankSelectBox");
+                if (bankBox) bankBox.focus();
+              }, 30);
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              e.stopPropagation();
+              const cashCardDiv = document.getElementById("cashCardContainerDiv");
+              if (cashCardDiv) cashCardDiv.focus();
+            }
+          }}
+          style={{
+            padding: "10px",
+            background: isDarkMode ? "#333" : "#2980b9",
+            borderRadius: "4px",
+            border: modalStep === 0 ? "2px solid yellow" : "1px solid #555",
+            display: "flex",
+            justifyContent: "space-between",
+            color: "#fff",
+            cursor: "pointer",
+            outline: "none",
+          }}
+        >
           <span>💳 Type: <b>{payment.cardType || "Credit Card"}</b></span>
-          <span style={{ fontSize: "12px", color: isDarkMode ? '#aaa' : '#e0e0e0' }}>(Press Left/Right)</span>
+          <span style={{ fontSize: "12px", color: isDarkMode ? "#aaa" : "#e0e0e0" }}>(Press Left/Right)</span>
         </div>
 
         {/* 2. බැංකුව තෝරාගැනීමේ කොටස */}
         <div style={{ position: "relative" }}>
-          <div 
+          <div
+            id="cardBankSelectBox"
+            tabIndex="0"
             onClick={() => setShowBankDropdown(!showBankDropdown)}
-            style={{ padding: "10px", background: isDarkMode ? '#333' : '#2980b9', color: '#fff', border: modalStep === 2 ? '2px solid yellow' : '1px solid #555', borderRadius: '4px', cursor: "pointer", fontWeight: 'bold' }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!showBankDropdown) {
+                  setShowBankDropdown(true);
+                } else if (Array.isArray(popularBanks) && popularBanks.length > 0) {
+                  setBankSelectedIndex((prev) =>
+                    typeof prev === "number" ? (prev + 1) % popularBanks.length : 0
+                  );
+                }
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                e.stopPropagation();
+                if (showBankDropdown && Array.isArray(popularBanks) && popularBanks.length > 0) {
+                  setBankSelectedIndex((prev) =>
+                    typeof prev === "number"
+                      ? (prev - 1 + popularBanks.length) % popularBanks.length
+                      : 0
+                  );
+                } else {
+                  setModalStep(0);
+                  const typeBox = document.getElementById("cardTypeSelectBox");
+                  if (typeBox) typeBox.focus();
+                }
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                e.stopPropagation();
+                if (Array.isArray(popularBanks) && popularBanks.length > 0) {
+                  const chosenBank =
+                    popularBanks[typeof bankSelectedIndex === "number" ? bankSelectedIndex : 0] ||
+                    popularBanks[0];
+                  setPayment((prev) => ({ ...prev, bankName: chosenBank }));
+                }
+                setShowBankDropdown(false);
+                setModalStep(3);
+                setTimeout(() => {
+                  const last4El = document.getElementById("cardLast4InputBox");
+                  if (last4El) last4El.focus();
+                }, 30);
+              }
+            }}
+            style={{ padding: "10px", background: isDarkMode ? '#333' : '#2980b9', color: '#fff', border: modalStep === 2 ? '2px solid yellow' : '1px solid #555', borderRadius: '4px', cursor: "pointer", fontWeight: 'bold', outline: "none" }}
           >
             {payment.bankName ? `🏦 ${payment.bankName}` : "🏦 Select Bank (Press Down Arrow)"}
           </div>
@@ -2193,6 +2488,7 @@ useEffect(() => {
 
         {/* 3. කාඩ්පතේ අග අංක 4 ඇතුළත් කරන කොටස */}
         <input 
+          id="cardLast4InputBox"
           ref={(input) => { 
             if (input) {
               if (modalStep === 3) {
@@ -2229,48 +2525,74 @@ useEffect(() => {
         />
       </div>
     )}
-  
 
-
-    {/* බිල්පත් මුದ್ರණය කිරීමට හෝ Save කිරීමට අදාළ බොත්තම් (Buttons: Yes / No) */}
+    {/* බිල්පත් මුද್ರණය කිරීමට හෝ Save කිරීමට අදාළ බොත්තම් (Buttons: Yes / No) */}
     <div style={{ display: "flex", gap: "10px", marginTop: "15px" }}>
       
-      {/* ඔව් / Print බොත්තම */}
-      <button 
-        onClick={() => finishBilling && finishBilling(true)} 
-        style={{ 
-          flex: 1, 
-          padding: "10px", 
-          background: modalStep === 4 && yesNoSelection === 'yes' ? '#27ae60' : '#229954', 
-          color: "white", 
-          border: modalStep === 4 && yesNoSelection === 'yes' ? '3px solid yellow' : '1px solid transparent', 
-          cursor: "pointer", 
-          borderRadius: '4px', 
-          fontWeight: 'bold',
-          transform: modalStep === 4 && yesNoSelection === 'yes' ? 'scale(1.02)' : 'scale(1)',
-          transition: 'all 0.1s ease'
+     {/* ඔව් / Print බොත්තම */}
+      <button
+        type="button"
+        onClick={() => finishBilling && finishBilling(true)}
+        onFocus={() => setActiveModalField("printBtn")}
+        onBlur={() =>
+          setActiveModalField((prev) => (prev === "printBtn" ? null : prev))
+        }
+        style={{
+          flex: 1,
+          padding: "10px",
+          background:
+            modalStep === 4 && yesNoSelection === "yes" ? "#27ae60" : "#229954",
+          color: "white",
+          border:
+            modalStep === 4 && yesNoSelection === "yes"
+              ? "3px solid yellow"
+              : "1px solid transparent",
+          cursor: "pointer",
+          borderRadius: "4px",
+          fontWeight: "bold",
+          transform:
+            modalStep === 4 && yesNoSelection === "yes"
+              ? "scale(1.02)"
+              : "scale(1)",
+          transition: "all 0.1s ease",
+          ...getFocusStyle("printBtn"),
         }}
       >
-        {lang === "si" ? "ඔව් (Print)" : "Yes"} {modalStep === 4 && yesNoSelection === 'yes' && ' ◄'}
+        {lang === "si" ? "ඔව් (Print)" : "Yes"}{" "}
+        {modalStep === 4 && yesNoSelection === "yes" && " ◄"}
       </button>
 
       {/* නැත / Save Only බොත්තම */}
-      <button 
-        onClick={() => finishBilling && finishBilling(false)} 
-        style={{ 
-          flex: 1, 
-          padding: "10px", 
-          background: modalStep === 4 && yesNoSelection === 'no' ? '#c0392b' : '#b03a2e', 
-          color: "white", 
-          border: modalStep === 4 && yesNoSelection === 'no' ? '3px solid yellow' : '1px solid transparent', 
-          cursor: "pointer", 
-          borderRadius: '4px', 
-          fontWeight: 'bold',
-          transform: modalStep === 4 && yesNoSelection === 'no' ? 'scale(1.02)' : 'scale(1)',
-          transition: 'all 0.1s ease'
+      <button
+        type="button"
+        onClick={() => finishBilling && finishBilling(false)}
+        onFocus={() => setActiveModalField("saveBtn")}
+        onBlur={() =>
+          setActiveModalField((prev) => (prev === "saveBtn" ? null : prev))
+        }
+        style={{
+          flex: 1,
+          padding: "10px",
+          background:
+            modalStep === 4 && yesNoSelection === "no" ? "#c0392b" : "#b03a2e",
+          color: "white",
+          border:
+            modalStep === 4 && yesNoSelection === "no"
+              ? "3px solid yellow"
+              : "1px solid transparent",
+          cursor: "pointer",
+          borderRadius: "4px",
+          fontWeight: "bold",
+          transform:
+            modalStep === 4 && yesNoSelection === "no"
+              ? "scale(1.02)"
+              : "scale(1)",
+          transition: "all 0.1s ease",
+          ...getFocusStyle("saveBtn"),
         }}
       >
-        {lang === "si" ? "නැත (Save Only)" : "No"} {modalStep === 4 && yesNoSelection === 'no' && ' ◄'}
+        {lang === "si" ? "නැත (Save Only)" : "No"}{" "}
+        {modalStep === 4 && yesNoSelection === "no" && " ◄"}
       </button>
     </div>
   </div>
