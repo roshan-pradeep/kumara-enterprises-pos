@@ -2224,11 +2224,14 @@ useEffect(() => {
       {lang === "si" ? "මුළු මුදල:" : "Total Amount:"} Rs. {total.toFixed(2)}
     </h3>
     
-  {/* ගෙවීම් ක්‍රමය තෝරාගැනීමේ ටැබ් (Cash / Card) - Highlight පාලනය */}
+{/* ගෙවීම් ක්‍රමය තෝරාගැනීමේ ටැබ් (Cash / Card) - Highlight පාලනය */}
     <div 
       id="cashCardContainerDiv"
       tabIndex="0"
-      onFocus={() => setActiveModalField("cashCard")}
+      onFocus={() => {
+        setCashMethodSelected(true);
+        setActiveModalField("cashCard");
+      }}
       onBlur={() => setActiveModalField((prev) => (prev === "cashCard" ? null : prev))}
       onKeyDown={(e) => {
         if (e.key === 'ArrowUp') {
@@ -2241,6 +2244,12 @@ useEffect(() => {
           } else if (phoneInputRef.current) {
             phoneInputRef.current.focus();
             phoneInputRef.current.select();
+          } else {
+            const phoneEl = document.getElementById("loyaltyPhoneInputBox");
+            if (phoneEl) {
+              phoneEl.focus();
+              phoneEl.select();
+            }
           }
         } else if (e.key === 'ArrowDown') {
           e.preventDefault();
@@ -2257,6 +2266,7 @@ useEffect(() => {
           }
         } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault();
+          e.stopPropagation();
           setCashMethodSelected(true);
           setActiveModalField("cashCard");
           setPaymentMethod(prev => (prev === "Cash" ? "Card" : "Cash"));
@@ -2337,9 +2347,10 @@ useEffect(() => {
               if (cashCardDiv) {
                 cashCardDiv.focus();
               }
-            } else if (e.key === "ArrowDown") {
+            } else if (e.key === "ArrowDown" || e.key === "Enter") {
               e.preventDefault();
               e.stopPropagation();
+              setModalStep(4);
             }
           }}
           style={{
@@ -2422,7 +2433,10 @@ useEffect(() => {
           <div
             id="cardBankSelectBox"
             tabIndex="0"
-            onClick={() => setShowBankDropdown(!showBankDropdown)}
+            onClick={() => {
+              setModalStep(2);
+              setShowBankDropdown(!showBankDropdown);
+            }}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
@@ -2444,10 +2458,18 @@ useEffect(() => {
                       : 0
                   );
                 } else {
+                  setShowBankDropdown(false);
                   setModalStep(0);
                   const typeBox = document.getElementById("cardTypeSelectBox");
                   if (typeBox) typeBox.focus();
                 }
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setShowBankDropdown(false);
+                setModalStep(0);
+                const typeBox = document.getElementById("cardTypeSelectBox");
+                if (typeBox) typeBox.focus();
               } else if (e.key === "Enter") {
                 e.preventDefault();
                 e.stopPropagation();
@@ -2461,7 +2483,11 @@ useEffect(() => {
                 setModalStep(3);
                 setTimeout(() => {
                   const last4El = document.getElementById("cardLast4InputBox");
-                  if (last4El) last4El.focus();
+                  if (last4El) {
+                    last4El.disabled = false;
+                    last4El.focus();
+                    last4El.select();
+                  }
                 }, 30);
               }
             }}
@@ -2476,7 +2502,19 @@ useEffect(() => {
               {popularBanks.map((bank, index) => (
                 <div 
                   key={bank}
-                  onClick={() => { setPayment({ ...payment, bankName: bank }); setShowBankDropdown(false); setModalStep(3); }}
+                  onClick={() => {
+                    setPayment({ ...payment, bankName: bank });
+                    setShowBankDropdown(false);
+                    setModalStep(3);
+                    setTimeout(() => {
+                      const last4El = document.getElementById("cardLast4InputBox");
+                      if (last4El) {
+                        last4El.disabled = false;
+                        last4El.focus();
+                        last4El.select();
+                      }
+                    }, 30);
+                  }}
                   style={{ padding: "10px 12px", borderBottom: "1px solid rgba(100,100,100,0.2)", background: index === bankSelectedIndex ? '#2980b9' : 'transparent', color: index === bankSelectedIndex ? '#fff' : (isDarkMode ? '#fff' : '#000'), cursor: "pointer" }}
                 >
                   {bank}
@@ -2490,12 +2528,8 @@ useEffect(() => {
         <input 
           id="cardLast4InputBox"
           ref={(input) => { 
-            if (input) {
-              if (modalStep === 3) {
-                input.focus();
-              } else {
-                input.blur(); 
-              }
+            if (input && modalStep === 3 && document.activeElement !== input) {
+              input.focus();
             }
           }}
           type="text" 
@@ -2505,7 +2539,15 @@ useEffect(() => {
           value={payment.cardLast4 || ""}
           onChange={(e) => setPayment({ ...payment, cardLast4: e.target.value })}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              e.stopPropagation();
+              setModalStep(2);
+              setTimeout(() => {
+                const bankBox = document.getElementById("cardBankSelectBox");
+                if (bankBox) bankBox.focus();
+              }, 30);
+            } else if (e.key === 'Enter' || e.key === 'ArrowDown') {
               e.preventDefault();
               e.stopPropagation();
               setModalStep(4); 
@@ -2519,7 +2561,8 @@ useEffect(() => {
             color: '#fff', 
             border: modalStep === 3 ? '2px solid yellow' : '1px solid #555', 
             borderRadius: '4px',
-            opacity: modalStep === 3 ? 1 : 0.85 
+            opacity: modalStep === 3 ? 1 : 0.85,
+            outline: "none"
           }}
           className="custom-white-placeholder"
         />
@@ -2527,7 +2570,29 @@ useEffect(() => {
     )}
 
     {/* බිල්පත් මුද್ರණය කිරීමට හෝ Save කිරීමට අදාළ බොත්තම් (Buttons: Yes / No) */}
-    <div style={{ display: "flex", gap: "10px", marginTop: "15px" }}>
+    <div
+      style={{ display: "flex", gap: "10px", marginTop: "15px" }}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          e.stopPropagation();
+          if (paymentMethod === "Card") {
+            setModalStep(3);
+            setTimeout(() => {
+              const last4El = document.getElementById("cardLast4InputBox");
+              if (last4El) {
+                last4El.disabled = false;
+                last4El.focus();
+                last4El.select();
+              }
+            }, 30);
+          } else if (cashInputRef.current) {
+            cashInputRef.current.focus();
+            cashInputRef.current.select();
+          }
+        }
+      }}
+    >
       
      {/* ඔව් / Print බොත්තම */}
       <button
@@ -2597,7 +2662,6 @@ useEffect(() => {
     </div>
   </div>
 )}
-
 {showHeldModal && (
 <div style={{
   position: 'fixed', top: 0, left: 0, width: '100%', height: '100%',
