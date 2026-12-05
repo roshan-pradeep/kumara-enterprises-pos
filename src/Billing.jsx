@@ -701,7 +701,6 @@ useEffect(() => {
   const total = Math.max(0, subtotal - redeemedDiscount);
 
 
-
 const withTimeout = (promise, ms = 500) =>
   Promise.race([
     promise,
@@ -715,14 +714,43 @@ const persistBillAndCredit = useCallback(
       return;
     }
 
-    const customerPhone =
-      creditInfo?.customerId?.trim() ||
-      (typeof phone !== "undefined" ? phone.trim() : "");
+    const loyaltyPhone =
+      typeof phone !== "undefined" ? String(phone || "").trim() : "";
+    const creditBoxCustId = String(
+      creditInfo?.customerId ??
+        (typeof creditCustomerId !== "undefined" ? creditCustomerId : "") ??
+        ""
+    ).trim();
+
+    // Credit Box එකේ number එකක් දාලා තියෙනවා නම් ඒක ගන්නවා; නැත්නම් loyaltyPhone ගන්නවා
+    const customerPhone = creditBoxCustId || loyaltyPhone;
+
     const currentSubtotal = cart.reduce(
       (sum, item) => sum + item.ourPrice * item.qty,
       0
     );
     const finalBillTotal = Math.max(0, currentSubtotal - redeemedDiscount);
+
+    const cashGivenNum = Number(payment?.cash || 0);
+    const computedNegativeBalance =
+      cashGivenNum > 0 && cashGivenNum < finalBillTotal
+        ? finalBillTotal - cashGivenNum
+        : 0;
+
+    const rawCreditAmt = Number(
+      creditInfo?.creditAmount ??
+        creditInfo?.creditPrice ??
+        (typeof creditPriceInput !== "undefined" && creditPriceInput !== ""
+          ? creditPriceInput
+          : 0) ??
+        computedNegativeBalance ??
+        0
+    );
+
+    const hasCreditToSave =
+      Number.isFinite(rawCreditAmt) &&
+      rawCreditAmt > 0 &&
+      Boolean(creditBoxCustId || customerPhone);
 
     const processedCartItems = cart.map((item) => ({
       ...item,
@@ -738,9 +766,9 @@ const persistBillAndCredit = useCallback(
       items: processedCartItems,
       subtotal: currentSubtotal,
       total: finalBillTotal,
-      cash_given: Number(payment.cash || 0),
-      credit_amount: creditInfo ? Number(creditInfo.creditAmount || 0) : 0,
-      customer_id: customerPhone || null,
+      cash_given: cashGivenNum,
+      credit_amount: hasCreditToSave ? rawCreditAmt : 0,
+      customer_id: (creditBoxCustId || customerPhone) || null,
       points_discount: redeemedDiscount,
       totalSavings: (() => {
         const sub = currentSubtotal;
@@ -771,31 +799,39 @@ const persistBillAndCredit = useCallback(
       let latestTotalCredit = 0;
       let shouldShowCreditOnBill = false;
 
-      if (creditInfo && Number(creditInfo.creditAmount) > 0) {
-        billCreditAmt = Number(creditInfo.creditAmount);
+      if (hasCreditToSave) {
+        billCreditAmt = rawCreditAmt;
         const targetCreditCustId = String(
-          creditInfo.customerId || customerPhone || ""
+          creditBoxCustId || customerPhone || ""
         ).trim();
 
+        const creditDocPayload = {
+          billNo: billNo,
+          date: date,
+          time: time,
+          customerId: targetCreditCustId,
+          customer_id: targetCreditCustId,
+          phone: targetCreditCustId,
+          creditAmount: billCreditAmt,
+          credit_amount: billCreditAmt,
+          billTotal: finalBillTotal,
+          cashGiven: cashGivenNum,
+          settled: false,
+          status: "unpaid",
+          createdAt: new Date(),
+        };
+
+        // `credits` collection එකට save කිරීම
         await withTimeout(
-          addDoc(collection(db, "credits"), {
-            billNo: billNo,
-            date: date,
-            time: time,
-            customerId: targetCreditCustId,
-            creditAmount: billCreditAmt,
-            billTotal: finalBillTotal,
-            cashGiven: Number(payment.cash || 0),
-            createdAt: new Date(),
-          }),
-          1500
+          addDoc(collection(db, "credits"), creditDocPayload),
+          2000
         );
 
-        // 🌟 `credits` collection එකෙන් මේ customer ගේ සියලුම ණය එකතු කිරීම (අලුත් ණයත් ඇතුළුව)
+        // `credits` collection එකෙන් මේ customer ගේ සියලුම ණය එකතු කිරීම (අලුත් ණයත් ඇතුළුව)
         if (targetCreditCustId) {
           const allCreditsSnap = await withTimeout(
             getDocs(collection(db, "credits")),
-            1500
+            2000
           );
 
           if (allCreditsSnap && allCreditsSnap.docs) {
@@ -824,6 +860,10 @@ const persistBillAndCredit = useCallback(
               }
               return sum;
             }, 0);
+
+            if (latestTotalCredit < billCreditAmt) {
+              latestTotalCredit = billCreditAmt;
+            }
 
             try {
               const cachedMap = JSON.parse(
@@ -866,16 +906,6 @@ const persistBillAndCredit = useCallback(
         setShowReceiptCreditSummary(shouldShowCreditOnBill);
       }
 
-      if (
-        typeof setReceiptBillCredit === "function" &&
-        typeof setReceiptTotalCredit === "function" &&
-        typeof setShowReceiptCreditSummary === "function"
-      ) {
-        setReceiptBillCredit(billCreditAmt);
-        setReceiptTotalCredit(latestTotalCredit);
-        setShowReceiptCreditSummary(shouldShowCreditOnBill);
-      }
-
       // 🌟 සියලුම items වල stock qty එක parallel විදිහට වේගයෙන් අඩු කිරීම
       await withTimeout(
         Promise.allSettled(
@@ -889,8 +919,6 @@ const persistBillAndCredit = useCallback(
         ),
         600
       );
-
-      
 
       if (customerPhone) {
         const currentYear = new Date().getFullYear().toString();
@@ -995,7 +1023,6 @@ const persistBillAndCredit = useCallback(
         );
       }
 
-      
       // 🌟 Receipt state render වූ පසු print කරන්න (cart / phone reset වීමට කලින්)
       if (shouldPrint) {
         await new Promise((resolve) => setTimeout(resolve, 100));
@@ -1005,7 +1032,7 @@ const persistBillAndCredit = useCallback(
       const saved = localStorage.getItem("lastBillNo");
       const currentLastNo = saved ? parseInt(saved, 10) : 1000;
       const newMaxNo = Math.max(currentLastNo, billNo);
-      localStorage.setItem("lastBillNo", newMaxNo);
+      localStorage.setItem("lastBillNo", String(newMaxNo));
 
       setCart([]);
       setShowModal(false);
@@ -1052,6 +1079,8 @@ const persistBillAndCredit = useCallback(
     paymentMethod,
     payment,
     phone,
+    creditCustomerId,
+    creditPriceInput,
     redeemedDiscount,
     redeemPointsInput,
     getNextBillNo,
