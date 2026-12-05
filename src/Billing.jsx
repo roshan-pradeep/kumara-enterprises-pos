@@ -68,7 +68,7 @@ const [receiptTotalCredit, setReceiptTotalCredit] = useState(0);
 const [showReceiptCreditSummary, setShowReceiptCreditSummary] = useState(false);
 const [activeModalField, setActiveModalField] = useState(null);
 const [cashMethodSelected, setCashMethodSelected] = useState(false);
-
+const [selectedCreditBtn, setSelectedCreditBtn] = useState(null);
   
 
   // ප්‍රධාන බැංකු ලැයිස්තුව
@@ -1102,6 +1102,18 @@ const finishBilling = useCallback(
   ]
 );
 
+useEffect(() => {
+  if (showCreditBox) {
+    setCreditFocusedBtn(null);
+    setTimeout(() => {
+      if (creditCustomerIdRef.current) {
+        creditCustomerIdRef.current.focus();
+        creditCustomerIdRef.current.select();
+      }
+    }, 60);
+  }
+}, [showCreditBox]);
+
 const getFocusStyle = (fieldName) =>
   activeModalField === fieldName
     ? {
@@ -1150,7 +1162,95 @@ const getFocusStyle = (fieldName) =>
     if (barcodeInputRef.current) barcodeInputRef.current.focus();
   }, 1000);
   };
+// 🌟 Credit Box Keyboard Navigation (ArrowDown / ArrowUp / ArrowLeft / ArrowRight / Enter)
+useEffect(() => {
+  if (!showCreditBox) return;
 
+  const handleCreditBoxKeyDown = (e) => {
+    const isNavKey =
+      e.key === "ArrowDown" ||
+      e.key === "ArrowUp" ||
+      e.key === "ArrowLeft" ||
+      e.key === "ArrowRight" ||
+      e.key === "Enter";
+
+    if (!isNavKey) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof e.stopImmediatePropagation === "function") {
+      e.stopImmediatePropagation();
+    }
+
+    const activeEl = document.activeElement;
+    const isCustInput =
+      activeEl === creditCustomerIdRef.current ||
+      activeEl?.placeholder === "Phone No or Customer ID";
+    const isSaveBtn = activeEl === creditSaveBtnRef.current;
+    const isExitBtn = activeEl === creditExitBtnRef.current;
+
+    // 2 (Customer ID) ඉඳන් ArrowDown එබුවම -> 3 (Save) Highlight වේ
+    if (e.key === "ArrowDown") {
+      setCreditFocusedBtn("save");
+      setTimeout(() => {
+        creditSaveBtnRef.current?.focus();
+      }, 0);
+      return;
+    }
+
+    // 3 (Save) හෝ 4 (Exit) ඉඳන් ArrowUp එබුවම -> ආයෙත් 2 (Customer ID) වෙත යයි
+    if (e.key === "ArrowUp") {
+      setCreditFocusedBtn(null);
+      setTimeout(() => {
+        if (creditCustomerIdRef.current) {
+          creditCustomerIdRef.current.focus();
+          creditCustomerIdRef.current.select();
+        }
+      }, 0);
+      return;
+    }
+
+    // 3 (Save) <-> 4 (Exit) අතර ArrowLeft / ArrowRight වලින් මාරු වීම
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      if (isCustInput && !creditFocusedBtn) {
+        return;
+      }
+      const nextBtn =
+        creditFocusedBtn === "save" || isSaveBtn ? "exit" : "save";
+      setCreditFocusedBtn(nextBtn);
+      setTimeout(() => {
+        if (nextBtn === "exit") {
+          creditExitBtnRef.current?.focus();
+        } else {
+          creditSaveBtnRef.current?.focus();
+        }
+      }, 0);
+      return;
+    }
+
+    // Enter එබුවම
+    if (e.key === "Enter") {
+      if (isCustInput && creditFocusedBtn !== "save" && creditFocusedBtn !== "exit") {
+        setCreditFocusedBtn("save");
+        setTimeout(() => {
+          creditSaveBtnRef.current?.focus();
+        }, 0);
+        return;
+      }
+
+      if (creditFocusedBtn === "exit" || isExitBtn) {
+        creditExitBtnRef.current?.click();
+      } else {
+        creditSaveBtnRef.current?.click();
+      }
+    }
+  };
+
+  window.addEventListener("keydown", handleCreditBoxKeyDown, true);
+  return () => {
+    window.removeEventListener("keydown", handleCreditBoxKeyDown, true);
+  };
+}, [showCreditBox, creditFocusedBtn]);
 
 // ග්ලේාබල් කීබෝඩ් ෂෝට්කට්ස් (Global Keyboard Shortcuts)
   useEffect(() => {
@@ -2783,10 +2883,19 @@ useEffect(() => {
 </div>
 )}
 
+{/* Credit Box Modal */}
 {showCreditBox && (
   <div
-    onKeyDown={(e) => {
-      e.stopPropagation();
+    onKeyDownCapture={(e) => {
+      if (
+        e.key === "ArrowDown" ||
+        e.key === "ArrowUp" ||
+        e.key === "ArrowLeft" ||
+        e.key === "ArrowRight" ||
+        e.key === "Enter"
+      ) {
+        e.stopPropagation();
+      }
     }}
     style={{
       position: "fixed",
@@ -2823,7 +2932,7 @@ useEffect(() => {
         Credit Box
       </h3>
 
-      {/* 1. Credit Price - වෙනස් කරන්න බැරි (Read-Only) */}
+      {/* 1. Credit Price - කිසිම විදිහකට වෙනස් කරන්න බැරි (Locked / Read-Only) */}
       <div style={{ marginBottom: "14px" }}>
         <label
           style={{
@@ -2839,9 +2948,11 @@ useEffect(() => {
         <input
           type="number"
           step="0.01"
-          value={creditPriceInput}
+          value={typeof creditPriceInput !== "undefined" ? creditPriceInput : ""}
           readOnly
+          disabled
           tabIndex={-1}
+          aria-readonly="true"
           style={{
             width: "100%",
             padding: "9px 10px",
@@ -2852,11 +2963,13 @@ useEffect(() => {
             color: "#333",
             cursor: "not-allowed",
             outline: "none",
+            userSelect: "none",
+            pointerEvents: "none",
           }}
         />
       </div>
 
-      {/* 2. Customer ID - මුලින්ම Select වේ; Enter එබුවම Save (3) Highlight වේ */}
+      {/* 2. Customer ID - Open වෙනකොටම Focus වේ; ArrowDown / Enter එබුවම Save Highlight වේ */}
       <div style={{ marginBottom: "20px" }}>
         <label
           style={{
@@ -2873,10 +2986,11 @@ useEffect(() => {
           ref={creditCustomerIdRef}
           type="text"
           placeholder="Phone No or Customer ID"
-          value={creditCustomerId}
+          value={typeof creditCustomerId !== "undefined" ? creditCustomerId : ""}
           onChange={(e) => setCreditCustomerId(e.target.value)}
+          onFocus={() => setCreditFocusedBtn(null)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "ArrowDown" || e.key === "Enter") {
               e.preventDefault();
               e.stopPropagation();
               setCreditFocusedBtn("save");
@@ -2894,138 +3008,165 @@ useEffect(() => {
             backgroundColor: "#e6e6e6",
             border: "1.5px solid #d9534f",
             fontSize: "15px",
+            color: "#111",
             outline: "none",
           }}
         />
       </div>
 
       {/* 3. Save & 4. Exit Buttons */}
-      <div style={{ display: "flex", justifyContent: "space-between", gap: "16px" }}>
-        {/* 3. Save */}
-        <button
-          ref={creditSaveBtnRef}
-          type="button"
-          disabled={savingCredit}
-          onFocus={() => setCreditFocusedBtn("save")}
-          onKeyDown={async (e) => {
-            if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-              e.preventDefault();
-              e.stopPropagation();
-              setCreditFocusedBtn("exit");
-              if (creditExitBtnRef.current) {
-                creditExitBtnRef.current.focus();
-              }
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              e.stopPropagation();
-              const cleanCustId = creditCustomerId.trim();
-              const amt = parseFloat(creditPriceInput);
-              if (!cleanCustId) {
-                alert("කරුණාකර Customer ID හෝ Phone Number එක ඇතුළත් කරන්න!");
-                if (creditCustomerIdRef.current) {
-                  creditCustomerIdRef.current.focus();
-                  creditCustomerIdRef.current.select();
-                }
-                return;
-              }
-              if (isNaN(amt) || amt <= 0) {
-                alert("නිවැරදි Credit Price එකක් ඇතුළත් කරන්න!");
-                return;
-              }
-              setSavingCredit(true);
-              await persistBillAndCredit(pendingPrintFlag, {
+      {(() => {
+        const handleSaveCredit = async () => {
+          if (savingCredit) return;
+          const cleanCustId = String(creditCustomerId || "").trim();
+          const amt = parseFloat(creditPriceInput);
+          if (!cleanCustId) {
+            alert("කරුණාකර Customer ID හෝ Phone Number එක ඇතුළත් කරන්න!");
+            if (creditCustomerIdRef.current) {
+              creditCustomerIdRef.current.focus();
+              creditCustomerIdRef.current.select();
+            }
+            return;
+          }
+          if (isNaN(amt) || amt <= 0) {
+            alert("නිවැරදි Credit Price එකක් ඇතුළත් කරන්න!");
+            return;
+          }
+          setSavingCredit(true);
+          try {
+            if (typeof persistBillAndCredit === "function") {
+              await persistBillAndCredit(Boolean(pendingPrintFlag), {
                 customerId: cleanCustId,
                 creditAmount: amt,
+                creditPrice: amt,
               });
-              setSavingCredit(false);
             }
-          }}
-          onClick={async () => {
-            const cleanCustId = creditCustomerId.trim();
-            const amt = parseFloat(creditPriceInput);
-            if (!cleanCustId) {
-              alert("කරුණාකර Customer ID හෝ Phone Number එක ඇතුළත් කරන්න!");
-              if (creditCustomerIdRef.current) {
-                creditCustomerIdRef.current.focus();
-                creditCustomerIdRef.current.select();
-              }
-              return;
-            }
-            if (isNaN(amt) || amt <= 0) {
-              alert("නිවැරදි Credit Price එකක් ඇතුළත් කරන්න!");
-              return;
-            }
-            setSavingCredit(true);
-            await persistBillAndCredit(pendingPrintFlag, {
-              customerId: cleanCustId,
-              creditAmount: amt,
-            });
+          } finally {
             setSavingCredit(false);
-          }}
-          style={{
-            flex: 1,
-            padding: "9px 12px",
-            backgroundColor: creditFocusedBtn === "save" ? "#fff3b0" : "#e6e6e6",
-            border:
-              creditFocusedBtn === "save"
-                ? "2.5px solid #1e6091"
-                : "1.5px solid #d9534f",
-            boxShadow:
-              creditFocusedBtn === "save" ? "0 0 0 2px #ffd000" : "none",
-            fontWeight: "bold",
-            fontSize: "15px",
-            cursor: "pointer",
-            color: "#111",
-            outline: "none",
-          }}
-        >
-          {savingCredit ? "Saving..." : "Save"}
-        </button>
+          }
+        };
 
-        {/* 4. Exit */}
-        <button
-          ref={creditExitBtnRef}
-          type="button"
-          onFocus={() => setCreditFocusedBtn("exit")}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-              e.preventDefault();
-              e.stopPropagation();
-              setCreditFocusedBtn("save");
-              if (creditSaveBtnRef.current) {
-                creditSaveBtnRef.current.focus();
-              }
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              e.stopPropagation();
-              setShowCreditBox(false);
-              setPendingPrintFlag(false);
-            }
-          }}
-          onClick={() => {
-            setShowCreditBox(false);
-            setPendingPrintFlag(false);
-          }}
-          style={{
-            flex: 1,
-            padding: "9px 12px",
-            backgroundColor: creditFocusedBtn === "exit" ? "#ffd6d6" : "#e6e6e6",
-            border:
-              creditFocusedBtn === "exit"
-                ? "2.5px solid #b5179e"
-                : "1.5px solid #d9534f",
-            boxShadow:
-              creditFocusedBtn === "exit" ? "0 0 0 2px #ff595e" : "none",
-            fontWeight: "bold",
-            fontSize: "15px",
-            cursor: "pointer",
-            color: "#111",
-            outline: "none",
-          }}
-        >
-          Exit
-        </button>
-      </div>
+        const handleExitCredit = () => {
+          setCreditFocusedBtn(null);
+          setShowCreditBox(false);
+          setPendingPrintFlag(false);
+        };
+
+        return (
+          <div style={{ display: "flex", justifyContent: "space-between", gap: "16px" }}>
+            {/* 3. Save */}
+            <button
+              ref={creditSaveBtnRef}
+              type="button"
+              disabled={Boolean(savingCredit)}
+              onFocus={() => setCreditFocusedBtn("save")}
+              onKeyDown={async (e) => {
+                if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setCreditFocusedBtn("exit");
+                  setTimeout(() => {
+                    if (creditExitBtnRef.current) {
+                      creditExitBtnRef.current.focus();
+                    }
+                  }, 20);
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setCreditFocusedBtn(null);
+                  setTimeout(() => {
+                    if (creditCustomerIdRef.current) {
+                      creditCustomerIdRef.current.focus();
+                      creditCustomerIdRef.current.select();
+                    }
+                  }, 20);
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  await handleSaveCredit();
+                }
+              }}
+              onClick={handleSaveCredit}
+              style={{
+                flex: 1,
+                padding: "9px 12px",
+                backgroundColor: "#e6e6e6",
+                border:
+                  creditFocusedBtn === "save"
+                    ? "3px solid #22c55e"
+                    : "1.5px solid #d9534f",
+                boxShadow:
+                  creditFocusedBtn === "save"
+                    ? "0 0 0 2px rgba(34, 197, 94, 0.25)"
+                    : "none",
+                fontWeight: "bold",
+                fontSize: "15px",
+                cursor: "pointer",
+                color: "#111",
+                outline: "none",
+                transition: "border-color 0.12s ease, box-shadow 0.12s ease",
+              }}
+            >
+              {savingCredit ? "Saving..." : "Save"}
+            </button>
+
+            {/* 4. Exit */}
+            <button
+              ref={creditExitBtnRef}
+              type="button"
+              onFocus={() => setCreditFocusedBtn("exit")}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setCreditFocusedBtn("save");
+                  setTimeout(() => {
+                    if (creditSaveBtnRef.current) {
+                      creditSaveBtnRef.current.focus();
+                    }
+                  }, 20);
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setCreditFocusedBtn(null);
+                  setTimeout(() => {
+                    if (creditCustomerIdRef.current) {
+                      creditCustomerIdRef.current.focus();
+                      creditCustomerIdRef.current.select();
+                    }
+                  }, 20);
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleExitCredit();
+                }
+              }}
+              onClick={handleExitCredit}
+              style={{
+                flex: 1,
+                padding: "9px 12px",
+                backgroundColor: "#e6e6e6",
+                border:
+                  creditFocusedBtn === "exit"
+                    ? "3px solid #22c55e"
+                    : "1.5px solid #d9534f",
+                boxShadow:
+                  creditFocusedBtn === "exit"
+                    ? "0 0 0 2px rgba(34, 197, 94, 0.25)"
+                    : "none",
+                fontWeight: "bold",
+                fontSize: "15px",
+                cursor: "pointer",
+                color: "#111",
+                outline: "none",
+                transition: "border-color 0.12s ease, box-shadow 0.12s ease",
+              }}
+            >
+              Exit
+            </button>
+          </div>
+        );
+      })()}
     </div>
   </div>
 )}
