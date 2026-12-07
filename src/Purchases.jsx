@@ -17,6 +17,12 @@ export default function Purchases() {
   const [productsMap, setProductsMap] = useState({});
   const [showModal, setShowModal] = useState(false);
 
+  // Search Item Modal states
+  const [showSearchModal, setShowSearchModal] = useState(false);
+  const [searchBarcode, setSearchBarcode] = useState("");
+  const [searchResults, setSearchResults] = useState([]);
+  const [hasSearched, setHasSearched] = useState(false);
+
   // Form එකේ ඉන්පුට් සඳහා අවශ්‍ය State ටික
   const [invoiceNo, setInvoiceNo] = useState("");
   const [invoiceDate, setInvoiceDate] = useState("");
@@ -57,6 +63,64 @@ export default function Purchases() {
       setPurchasesList(list);
     } catch (error) {
       console.error("Error fetching data:", error);
+    }
+  };
+
+  // Search Modal එක Open කිරීම
+  const handleOpenSearchModal = () => {
+    setSearchBarcode("");
+    setSearchResults([]);
+    setHasSearched(false);
+    setShowSearchModal(true);
+  };
+
+  // Barcode එකෙන් Purchase History සෙවීම
+  const handleSearchByBarcode = async (e) => {
+    if (e) e.preventDefault();
+    const trimmedCode = searchBarcode.trim();
+
+    if (!trimmedCode) {
+      await showRoundAlert({
+        icon: "warning",
+        title: "දැනුම්දීමයි",
+        text: "කරුණාකර Barcode එක ඇතුළත් කරන්න!",
+      });
+      return;
+    }
+
+    try {
+      const q = query(
+        collection(db, "purchases"),
+        where("barcode", "==", trimmedCode)
+      );
+      const querySnapshot = await getDocs(q);
+      const matches = querySnapshot.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...docSnap.data(),
+      }));
+
+      // අලුත් දින අනුව පිළිවෙළට සකස් කිරීම
+      matches.sort((a, b) =>
+        String(b.invoiceDate || "").localeCompare(String(a.invoiceDate || ""))
+      );
+
+      setSearchResults(matches);
+      setHasSearched(true);
+
+      if (matches.length === 0) {
+        await showRoundAlert({
+          icon: "info",
+          title: "වාර්තා නොමැත",
+          text: `"${trimmedCode}" Barcode එකට අදාළ Purchase වාර්තා හමු නොවීය.`,
+        });
+      }
+    } catch (error) {
+      console.error("Error searching purchase history:", error);
+      await showRoundAlert({
+        icon: "error",
+        title: "දෝෂයකි",
+        text: "Purchase විස්තර සෙවීමේදී දෝෂයක් ඇති විය.",
+      });
     }
   };
 
@@ -178,7 +242,7 @@ export default function Purchases() {
             Purches Item
           </button>
           <button
-            onClick={fetchData}
+            onClick={handleOpenSearchModal}
             style={{
               background: "#ffb300",
               color: "#000",
@@ -297,6 +361,300 @@ export default function Purchases() {
           </tbody>
         </table>
       </div>
+
+      {/* 🔍 Search Item Pop-up Modal Box */}
+      {showSearchModal && (
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            width: "100%",
+            height: "100%",
+            background: "rgba(0,0,0,0.75)",
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            zIndex: 1000,
+            padding: "16px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              background: "#e2e2e2",
+              color: "#111",
+              padding: "26px 30px",
+              borderRadius: "6px",
+              width: "100%",
+              maxWidth: searchResults.length > 0 ? "820px" : "560px",
+              boxShadow: "0 15px 35px rgba(0,0,0,0.6)",
+              maxHeight: "88vh",
+              overflowY: "auto",
+            }}
+          >
+            <h2
+              style={{
+                marginTop: 0,
+                marginBottom: "22px",
+                fontSize: "24px",
+                fontWeight: "700",
+                color: "#111",
+              }}
+            >
+              Search Item
+            </h2>
+
+            <form onSubmit={handleSearchByBarcode}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "18px",
+                  marginBottom: "22px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <label
+                  htmlFor="purchase-search-barcode"
+                  style={{
+                    fontWeight: "700",
+                    fontSize: "16px",
+                    color: "#111",
+                    minWidth: "105px",
+                  }}
+                >
+                  Search Item
+                </label>
+                <input
+                  id="purchase-search-barcode"
+                  type="text"
+                  value={searchBarcode}
+                  onChange={(e) => setSearchBarcode(e.target.value)}
+                  placeholder="Enter Barcode..."
+                  autoFocus
+                  style={{
+                    flex: 1,
+                    minWidth: "220px",
+                    padding: "10px 12px",
+                    fontSize: "16px",
+                    background: "#fff",
+                    color: "#111",
+                    border: "1px solid #888",
+                    borderRadius: "2px",
+                    outline: "none",
+                  }}
+                />
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: "12px",
+                }}
+              >
+                <button
+                  type="submit"
+                  style={{
+                    background: "#2196f3",
+                    color: "#fff",
+                    border: "none",
+                    padding: "10px 20px",
+                    fontWeight: "700",
+                    fontSize: "15px",
+                    borderRadius: "4px",
+                    cursor: "pointer",
+                  }}
+                >
+                  Search Item
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSearchModal(false)}
+                  style={{
+                    background: "#f44336",
+                    color: "#fff",
+                    border: "none",
+                    padding: "10px 22px",
+                    fontWeight: "700",
+                    fontSize: "15px",
+                    borderRadius: "4px",
+                    cursor: "pointer",
+                  }}
+                >
+                  EXIT
+                </button>
+              </div>
+            </form>
+
+            {/* Barcode Purchase History Results Table */}
+            {hasSearched && searchResults.length > 0 && (
+              <div
+                style={{
+                  marginTop: "24px",
+                  background: "#1e1e1e",
+                  color: "#fff",
+                  padding: "16px",
+                  borderRadius: "6px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "10px",
+                    marginBottom: "14px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "15px", fontWeight: "700" }}>
+                      {searchResults[0].itemName ||
+                        productsMap[searchBarcode.trim()] ||
+                        "Unknown Item"}
+                    </div>
+                    <div style={{ fontSize: "13px", color: "#bbb" }}>
+                      Barcode: <b>{searchBarcode.trim()}</b> | Total Purchases:{" "}
+                      <b>{searchResults.length}</b>
+                    </div>
+                  </div>
+                  <div style={{ fontSize: "13px", color: "#ffb300" }}>
+                    Total Qty:{" "}
+                    <b>
+                      {searchResults.reduce(
+                        (sum, r) => sum + (Number(r.qty) || 0),
+                        0
+                      )}
+                    </b>
+                  </div>
+                </div>
+
+                <div style={{ overflowX: "auto" }}>
+                  <table
+                    style={{
+                      width: "100%",
+                      borderCollapse: "collapse",
+                      textAlign: "left",
+                      fontSize: "14px",
+                    }}
+                  >
+                    <thead>
+                      <tr style={{ background: "#111" }}>
+                        <th
+                          style={{
+                            padding: "10px",
+                            borderBottom: "1px solid #444",
+                          }}
+                        >
+                          Invoice No
+                        </th>
+                        <th
+                          style={{
+                            padding: "10px",
+                            borderBottom: "1px solid #444",
+                          }}
+                        >
+                          Purchase Date
+                        </th>
+                        <th
+                          style={{
+                            padding: "10px",
+                            borderBottom: "1px solid #444",
+                          }}
+                        >
+                          Qty
+                        </th>
+                        <th
+                          style={{
+                            padding: "10px",
+                            borderBottom: "1px solid #444",
+                          }}
+                        >
+                          Purchase Price
+                        </th>
+                        <th
+                          style={{
+                            padding: "10px",
+                            borderBottom: "1px solid #444",
+                          }}
+                        >
+                          Total
+                        </th>
+                        <th
+                          style={{
+                            padding: "10px",
+                            borderBottom: "1px solid #444",
+                          }}
+                        >
+                          Remark
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {searchResults.map((row, idx) => (
+                        <tr key={row.id || idx}>
+                          <td
+                            style={{
+                              padding: "10px",
+                              borderBottom: "1px solid #333",
+                            }}
+                          >
+                            {row.invoiceNo}
+                          </td>
+                          <td
+                            style={{
+                              padding: "10px",
+                              borderBottom: "1px solid #333",
+                            }}
+                          >
+                            {row.invoiceDate}
+                          </td>
+                          <td
+                            style={{
+                              padding: "10px",
+                              borderBottom: "1px solid #333",
+                            }}
+                          >
+                            {row.qty}
+                          </td>
+                          <td
+                            style={{
+                              padding: "10px",
+                              borderBottom: "1px solid #333",
+                              color: "#4ade80",
+                              fontWeight: "700",
+                            }}
+                          >
+                            {row.price}
+                          </td>
+                          <td
+                            style={{
+                              padding: "10px",
+                              borderBottom: "1px solid #333",
+                            }}
+                          >
+                            {row.total}
+                          </td>
+                          <td
+                            style={{
+                              padding: "10px",
+                              borderBottom: "1px solid #333",
+                            }}
+                          >
+                            {row.remark || "-"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* අයිතම එකතු කිරීමට පෙන්වන Pop-up Modal එක */}
       {showModal && (
