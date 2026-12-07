@@ -1,6 +1,16 @@
 import { useState } from "react";
 import { db } from "./firebase";
-import { collection, addDoc, query, where, getDocs, updateDoc, deleteDoc, doc } from "firebase/firestore";
+import {
+  collection,
+  addDoc,
+  query,
+  where,
+  getDocs,
+  updateDoc,
+  deleteDoc,
+  doc,
+} from "firebase/firestore";
+import { showRoundAlert, showRoundConfirm } from "./alerts";
 
 import "./AddProduct.css";
 
@@ -24,20 +34,7 @@ function AddProduct() {
   // ඩොකියුමන්ට් අංකය (Update/Delete සඳහා)
   const [docId, setDocId] = useState(null);
 
-  // ලස්සන Toast Notification පෙන්වීම සඳහා State එක
-  const [notification, setNotification] = useState({ message: "", type: "" });
-
-  // මකා දැමීම තහවුරු කිරීමේ Custom Modal එක පෙන්වීම සඳහා State එක
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-
-  const showNotification = (msg, type = "success") => {
-    setNotification({ message: msg, type: type });
-    setTimeout(() => {
-      setNotification({ message: "", type: "" });
-    }, 3500);
-  };
-
-  // Input Fields වල අගයන් වෙනස් වන විට State එක යාවත්කාලීන කිරීම (Suggestion dropdown නැතුව)
+  // Input Fields වල අගයන් වෙනස් වන විට State එක යාවත්කාලීන කිරීම
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     if (name === "bulk_price") {
@@ -59,14 +56,17 @@ function AddProduct() {
   // 1. භාණ්ඩයක් සෙවීම (Search by Barcode button)
   const handleSearchProduct = async () => {
     if (!product.upc_code.trim()) {
-      showNotification(
-        lang === "si"
-          ? "කරුණාකර Barcode අංකයක් ඇතුළත් කරන්න!"
-          : "Please enter a barcode number!",
-        "error"
-      );
+      await showRoundAlert({
+        icon: "warning",
+        title: lang === "si" ? "දැනුම්දීමයි" : "Notice",
+        text:
+          lang === "si"
+            ? "කරුණාකර Barcode අංකයක් ඇතුළත් කරන්න!"
+            : "Please enter a barcode number!",
+      });
       return;
     }
+
     try {
       const q = query(
         collection(db, "products"),
@@ -90,40 +90,49 @@ function AddProduct() {
           rack_no: data.rack_no || "",
           keywords: data.keywords || "",
         });
-        showNotification(
-          lang === "si"
-            ? "භාණ්ඩය සාර්ථකව සොයා ගන්නා ලදී!"
-            : "Product found successfully!",
-          "success"
-        );
+
+        await showRoundAlert({
+          icon: "success",
+          title: lang === "si" ? "සාර්ථකයි" : "Success",
+          text:
+            lang === "si"
+              ? "භාණ්ඩය සාර්ථකව සොයා ගන්නා ලදී!"
+              : "Product found successfully!",
+        });
       } else {
-        showNotification(
-          lang === "si"
-            ? "එම Barcode අංකයට අදාළ භාණ්ඩයක් හමු නොවීය!"
-            : "Product not found!",
-          "error"
-        );
+        await showRoundAlert({
+          icon: "warning",
+          title: lang === "si" ? "හමු නොවීය" : "Not Found",
+          text:
+            lang === "si"
+              ? "එම Barcode අංකයට අදාළ භාණ්ඩයක් හමු නොවීය!"
+              : "Product not found!",
+        });
       }
     } catch (error) {
       console.error("Error searching product:", error);
-      showNotification(
-        lang === "si"
-          ? "සෙවීමේදී දෝෂයක් ඇති විය."
-          : "Error searching product.",
-        "error"
-      );
+      await showRoundAlert({
+        icon: "error",
+        title: lang === "si" ? "දෝෂයකි" : "Error",
+        text:
+          lang === "si"
+            ? "සෙවීමේදී දෝෂයක් ඇති විය."
+            : "Error searching product.",
+      });
     }
   };
 
   // 2. අලුත් භාණ්ඩයක් එකතු කිරීම (Add Product)
   const handleAddProduct = async () => {
     if (!product.upc_code || !product.item_name_en || !product.our_price) {
-      showNotification(
-        lang === "si"
-          ? "අනිවාර්ය දත්ත (Barcode, Name, Price) පුරවන්න!"
-          : "Please fill required fields!",
-        "error"
-      );
+      await showRoundAlert({
+        icon: "warning",
+        title: lang === "si" ? "අනිවාර්ය දත්ත" : "Required Fields",
+        text:
+          lang === "si"
+            ? "අනිවාර්ය දත්ත (Barcode, Name, Price) පුරවන්න!"
+            : "Please fill required fields!",
+      });
       return;
     }
 
@@ -135,12 +144,14 @@ function AddProduct() {
       const querySnapshot = await getDocs(q);
 
       if (!querySnapshot.empty) {
-        showNotification(
-          lang === "si"
-            ? "⚠️ අවවාදයයි: මෙම Barcode එක දැනටමත් ඩේටාබේස් එකේ පවතී!"
-            : "⚠️ Warning: This barcode already exists in the database!",
-          "error"
-        );
+        await showRoundAlert({
+          icon: "warning",
+          title: lang === "si" ? "අවවාදයයි" : "Warning",
+          text:
+            lang === "si"
+              ? "මෙම Barcode එක දැනටමත් ඩේටාබේස් එකේ පවතී!"
+              : "This barcode already exists in the database!",
+        });
         return;
       }
 
@@ -156,35 +167,42 @@ function AddProduct() {
         wholesale_price: wholesaleNum,
       });
 
-      showNotification(
-        lang === "si"
-          ? "භාණ්ඩය සාර්ථකව එකතු විය!"
-          : "Product added successfully!",
-        "success"
-      );
+      await showRoundAlert({
+        icon: "success",
+        title: lang === "si" ? "සාර්ථකයි" : "Success",
+        text:
+          lang === "si"
+            ? "භාණ්ඩය සාර්ථකව එකතු විය!"
+            : "Product added successfully!",
+      });
       handleClear();
     } catch (error) {
       console.error("Error adding product:", error);
-      showNotification(
-        lang === "si"
-          ? "එකතු කිරීමේදී දෝෂයක් ඇති විය."
-          : "Error adding product.",
-        "error"
-      );
+      await showRoundAlert({
+        icon: "error",
+        title: lang === "si" ? "දෝෂයකි" : "Error",
+        text:
+          lang === "si"
+            ? "එකතු කිරීමේදී දෝෂයක් ඇති විය."
+            : "Error adding product.",
+      });
     }
   };
 
   // 3. වෙනස්කම් යාවත්කාලීන කිරීම (Update Product)
   const handleUpdateProduct = async () => {
     if (!docId) {
-      showNotification(
-        lang === "si"
-          ? "පළමුව භාණ්ඩයක් සෙවීම (Search) කළ යුතුය!"
-          : "Please search for a product first!",
-        "error"
-      );
+      await showRoundAlert({
+        icon: "warning",
+        title: lang === "si" ? "දැනුම්දීමයි" : "Notice",
+        text:
+          lang === "si"
+            ? "පළමුව භාණ්ඩයක් සෙවීම (Search) කළ යුතුය!"
+            : "Please search for a product first!",
+      });
       return;
     }
+
     try {
       const wholesaleNum =
         parseFloat(product.bulk_price || product.wholesale_price) || 0;
@@ -196,58 +214,72 @@ function AddProduct() {
         bulk_price: wholesaleNum,
         wholesale_price: wholesaleNum,
       });
-      showNotification(
-        lang === "si"
-          ? "භාණ්ඩය සාර්ථකව යාවත්කාලීන විය!"
-          : "Product updated successfully!",
-        "success"
-      );
+
+      await showRoundAlert({
+        icon: "success",
+        title: lang === "si" ? "සාර්ථකයි" : "Success",
+        text:
+          lang === "si"
+            ? "භාණ්ඩය සාර්ථකව යාවත්කාලීන විය!"
+            : "Product updated successfully!",
+      });
     } catch (error) {
       console.error("Error updating product:", error);
-      showNotification(
-        lang === "si"
-          ? "යාවත්කාලීන කිරීමේදී දෝෂයක් ඇති විය."
-          : "Error updating product.",
-        "error"
-      );
+      await showRoundAlert({
+        icon: "error",
+        title: lang === "si" ? "දෝෂයකි" : "Error",
+        text:
+          lang === "si"
+            ? "යාවත්කාලීන කිරීමේදී දෝෂයක් ඇති විය."
+            : "Error updating product.",
+      });
     }
   };
 
-  // 4. Delete බොත්තම එබූ විට Custom Modal එක පෙන්වීම
-  const handleDeleteClick = () => {
+  // 4. Delete බොත්තම එබූ විට Round Confirm එක පෙන්වා මකා දැමීම
+  const handleDeleteClick = async () => {
     if (!docId) {
-      showNotification(
-        lang === "si"
-          ? "පළමුව මකා දැමිය යුතු භාණ්ඩය සෙවීම (Search) කළ යුතුය!"
-          : "Please search for a product to delete!",
-        "error"
-      );
+      await showRoundAlert({
+        icon: "warning",
+        title: lang === "si" ? "දැනුම්දීමයි" : "Notice",
+        text:
+          lang === "si"
+            ? "පළමුව මකා දැමිය යුතු භාණ්ඩය සෙවීම (Search) කළ යුතුය!"
+            : "Please search for a product to delete!",
+      });
       return;
     }
-    setShowDeleteModal(true);
-  };
 
-  // සැබැවින්ම ඩේටාබේස් එකෙන් භාණ්ඩය මකා දැමීම (Confirm කළ පසු)
-  const confirmDeleteProduct = async () => {
+    const ok = await showRoundConfirm({
+      title: t.deleteConfirmTitle,
+      text: t.deleteConfirmMsg,
+      confirmButtonText: t.btnYes,
+      cancelButtonText: t.btnCancel,
+    });
+
+    if (!ok) return;
+
     try {
       await deleteDoc(doc(db, "products", docId));
-      setShowDeleteModal(false);
-      showNotification(
-        lang === "si"
-          ? "භාණ්ඩය සාර්ථකව මකා දමන ලදී!"
-          : "Product deleted successfully!",
-        "success"
-      );
+      await showRoundAlert({
+        icon: "success",
+        title: lang === "si" ? "සාර්ථකයි" : "Success",
+        text:
+          lang === "si"
+            ? "භාණ්ඩය සාර්ථකව මකා දමන ලදී!"
+            : "Product deleted successfully!",
+      });
       handleClear();
     } catch (error) {
       console.error("Error deleting product:", error);
-      setShowDeleteModal(false);
-      showNotification(
-        lang === "si"
-          ? "මකා දැමීමේදී දෝෂයක් ඇති විය."
-          : "Error deleting product.",
-        "error"
-      );
+      await showRoundAlert({
+        icon: "error",
+        title: lang === "si" ? "දෝෂයකි" : "Error",
+        text:
+          lang === "si"
+            ? "මකා දැමීමේදී දෝෂයක් ඇති විය."
+            : "Error deleting product.",
+      });
     }
   };
 
@@ -322,112 +354,6 @@ function AddProduct() {
 
   return (
     <div className="main-container">
-      {/* 1. ඉහළින් පෙන්වන නවීන Toast Notification එක */}
-      {notification.message && (
-        <div
-          style={{
-            position: "fixed",
-            top: "20px",
-            right: "20px",
-            zIndex: 9999,
-            backgroundColor:
-              notification.type === "error" ? "#e74c3c" : "#2ecc71",
-            color: "white",
-            padding: "15px 30px",
-            borderRadius: "6px",
-            boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-            fontWeight: "600",
-            fontFamily: "'Poppins', sans-serif",
-            transition: "all 0.3s ease",
-          }}
-        >
-          {notification.message}
-        </div>
-      )}
-
-      {/* 2. මකා දැමීම තහවුරු කරන ලස්සන Custom Delete Popup Modal එක */}
-      {showDeleteModal && (
-        <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            width: "100%",
-            height: "100%",
-            backgroundColor: "rgba(0, 0, 0, 0.5)",
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-            zIndex: 10000,
-            backdropFilter: "blur(3px)",
-          }}
-        >
-          <div
-            style={{
-              backgroundColor: "white",
-              padding: "25px",
-              borderRadius: "10px",
-              width: "380px",
-              textAlign: "center",
-              boxShadow: "0 10px 25px rgba(0,0,0,0.2)",
-              fontFamily: "'Poppins', sans-serif",
-            }}
-          >
-            <h3
-              style={{
-                margin: "0 0 10px 0",
-                color: "#e74c3c",
-                fontSize: "20px",
-              }}
-            >
-              ⚠️ {t.deleteConfirmTitle}
-            </h3>
-            <p
-              style={{
-                margin: "0 0 20px 0",
-                color: "#555",
-                fontSize: "14px",
-                lineHeight: "1.5",
-              }}
-            >
-              {t.deleteConfirmMsg}
-            </p>
-            <div
-              style={{ display: "flex", justifyContent: "center", gap: "12px" }}
-            >
-              <button
-                onClick={() => setShowDeleteModal(false)}
-                style={{
-                  backgroundColor: "#95a5a6",
-                  color: "white",
-                  border: "none",
-                  padding: "8px 18px",
-                  borderRadius: "5px",
-                  cursor: "pointer",
-                  fontWeight: "600",
-                }}
-              >
-                {t.btnCancel}
-              </button>
-              <button
-                onClick={confirmDeleteProduct}
-                style={{
-                  backgroundColor: "#e74c3c",
-                  color: "white",
-                  border: "none",
-                  padding: "8px 18px",
-                  borderRadius: "5px",
-                  cursor: "pointer",
-                  fontWeight: "600",
-                }}
-              >
-                {t.btnYes}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       <div className="content-wrapper">
         <div className="header-row">
           <h1 className="store-title">Tharindu Stores</h1>

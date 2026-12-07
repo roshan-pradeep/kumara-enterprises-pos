@@ -1,7 +1,16 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { db } from "./firebase";
-import { collection, getDocs, addDoc, query, where, deleteDoc, doc } from "firebase/firestore";
+import {
+  collection,
+  getDocs,
+  addDoc,
+  query,
+  where,
+  deleteDoc,
+  doc,
+} from "firebase/firestore";
+import { showRoundAlert, showRoundConfirm } from "./alerts";
 
 function Products() {
   const navigate = useNavigate();
@@ -37,7 +46,10 @@ function Products() {
   // දශම අගයන් රුපියල් ගණනට හරවන Helper (0.23 -> 230)
   const parseNumber = (val) => {
     if (val === null || val === undefined || val === "") return 0;
-    const cleanStr = String(val).replace(/,/g, "").replace(/[^0-9.-]/g, "").trim();
+    const cleanStr = String(val)
+      .replace(/,/g, "")
+      .replace(/[^0-9.-]/g, "")
+      .trim();
     let num = parseFloat(cleanStr);
     if (!Number.isFinite(num)) return 0;
 
@@ -52,13 +64,21 @@ function Products() {
   const getWholesalePriceValue = (item) => {
     if (!item || typeof item !== "object") return 0;
     const raw =
-      item.wholesale_price !== undefined && item.wholesale_price !== null && item.wholesale_price !== ""
+      item.wholesale_price !== undefined &&
+      item.wholesale_price !== null &&
+      item.wholesale_price !== ""
         ? item.wholesale_price
-        : item.bulk_price !== undefined && item.bulk_price !== null && item.bulk_price !== ""
+        : item.bulk_price !== undefined &&
+          item.bulk_price !== null &&
+          item.bulk_price !== ""
         ? item.bulk_price
-        : item.wholesalePrice !== undefined && item.wholesalePrice !== null && item.wholesalePrice !== ""
+        : item.wholesalePrice !== undefined &&
+          item.wholesalePrice !== null &&
+          item.wholesalePrice !== ""
         ? item.wholesalePrice
-        : item.bulkPrice !== undefined && item.bulkPrice !== null && item.bulkPrice !== ""
+        : item.bulkPrice !== undefined &&
+          item.bulkPrice !== null &&
+          item.bulkPrice !== ""
         ? item.bulkPrice
         : 0;
 
@@ -68,9 +88,12 @@ function Products() {
 
   // සියලුම Products එකපාර Delete කිරීම
   const handleDeleteAllProducts = async () => {
-    const confirmDelete = window.confirm(
-      "ඔබට විශ්වාසද? සියලුම Products ඩේටාබේස් එකෙන් ඉවත් කරනු ලැබේ!"
-    );
+    const confirmDelete = await showRoundConfirm({
+      title: "සියලු Products ඉවත් කරන්නද?",
+      text: "ඔබට විශ්වාසද? සියලුම Products ඩේටාබේස් එකෙන් ඉවත් කරනු ලැබේ!",
+      confirmButtonText: "ඔව්, ඉවත් කරන්න",
+      cancelButtonText: "අවලංගු කරන්න",
+    });
     if (!confirmDelete) return;
 
     setLoading(true);
@@ -80,11 +103,19 @@ function Products() {
         deleteDoc(doc(db, "products", document.id))
       );
       await Promise.all(deletePromises);
-      alert("සියලුම Products සාර්ථකව ඉවත් කළා!");
+      await showRoundAlert({
+        icon: "success",
+        title: "සාර්ථකයි",
+        text: "සියලුම Products සාර්ථකව ඉවත් කළා!",
+      });
       fetchProducts();
     } catch (error) {
       console.error("Error deleting products:", error);
-      alert("Error deleting products!");
+      await showRoundAlert({
+        icon: "error",
+        title: "දෝෂයකි",
+        text: "Products ඉවත් කිරීමේදී දෝෂයක් ඇති විය!",
+      });
     } finally {
       setLoading(false);
     }
@@ -93,7 +124,11 @@ function Products() {
   // 🚀 එකවර ඉක්මනින් ඩේටා Bulk Import කිරීම (Promise.all මඟින් Fast කර ඇත)
   const handleBulkImportProducts = async () => {
     if (!pastedText.trim()) {
-      alert("ඩේටා Paste කරන්න!");
+      await showRoundAlert({
+        icon: "warning",
+        title: "දැනුම්දීමයි",
+        text: "ඩේටා Paste කරන්න!",
+      });
       return;
     }
 
@@ -126,7 +161,10 @@ function Products() {
           }
 
           // මෙම UPC Code එක දැනටමත් ඩේටාබේස් එකේ ඇත්දැයි පරීක්ෂා කිරීම
-          const q = query(collection(db, "products"), where("upc_code", "==", upc_code));
+          const q = query(
+            collection(db, "products"),
+            where("upc_code", "==", upc_code)
+          );
           const querySnapshot = await getDocs(q);
 
           if (!querySnapshot.empty) {
@@ -154,9 +192,11 @@ function Products() {
 
       await Promise.all(importPromises);
 
-      alert(
-        `Import Completed!\nSuccessfully Added: ${addedCount}\nSkipped (Already Exists): ${skippedCount}`
-      );
+      await showRoundAlert({
+        icon: "success",
+        title: "Import Completed!",
+        text: `Successfully Added: ${addedCount} | Skipped (Already Exists): ${skippedCount}`,
+      });
       setShowPasteBox(false);
       setPastedText("");
 
@@ -165,7 +205,11 @@ function Products() {
       }, 1000);
     } catch (error) {
       console.error("Error importing bulk products:", error);
-      alert("Error parsing or importing data.");
+      await showRoundAlert({
+        icon: "error",
+        title: "දෝෂයකි",
+        text: "Error parsing or importing data.",
+      });
     } finally {
       setLoading(false);
     }
@@ -175,7 +219,14 @@ function Products() {
     <div style={{ width: "100%", padding: "20px" }}>
       <h1 style={{ color: "#fff" }}>Products List</h1>
 
-      <div style={{ display: "flex", gap: "10px", marginBottom: "15px", flexWrap: "wrap" }}>
+      <div
+        style={{
+          display: "flex",
+          gap: "10px",
+          marginBottom: "15px",
+          flexWrap: "wrap",
+        }}
+      >
         <button
           onClick={() => navigate("/add-product")}
           style={{
@@ -203,7 +254,9 @@ function Products() {
                 borderRadius: "5px",
               }}
             >
-              {showPasteBox ? "Close Import Box" : "Bulk Import (Paste from Excel)"}
+              {showPasteBox
+                ? "Close Import Box"
+                : "Bulk Import (Paste from Excel)"}
             </button>
 
             <button
@@ -236,7 +289,11 @@ function Products() {
         >
           <h3 style={{ color: "#fff", marginTop: 0 }}>Paste Excel Data Here</h3>
           <p style={{ color: "#aaa", fontSize: "14px" }}>
-            Order: <b>UPC | Name (Si) | Name (En) | Price | Our Price | Wholesale Price | Rack No</b>
+            Order:{" "}
+            <b>
+              UPC | Name (Si) | Name (En) | Price | Our Price | Wholesale Price |
+              Rack No
+            </b>
           </p>
           <textarea
             rows="6"
@@ -295,12 +352,23 @@ function Products() {
           {products.map((item) => {
             const wholesaleVal = getWholesalePriceValue(item);
             return (
-              <tr key={item.id} style={{ textAlign: "center", borderColor: "#444" }}>
+              <tr
+                key={item.id}
+                style={{ textAlign: "center", borderColor: "#444" }}
+              >
                 <td style={{ padding: "8px" }}>{item.upc_code}</td>
                 <td>{item.item_name_si}</td>
                 <td>{item.item_name_en}</td>
-                <td>{typeof item.price === "number" ? item.price.toFixed(2) : item.price}</td>
-                <td>{typeof item.our_price === "number" ? item.our_price.toFixed(2) : item.our_price}</td>
+                <td>
+                  {typeof item.price === "number"
+                    ? item.price.toFixed(2)
+                    : item.price}
+                </td>
+                <td>
+                  {typeof item.our_price === "number"
+                    ? item.our_price.toFixed(2)
+                    : item.our_price}
+                </td>
                 <td>{wholesaleVal.toFixed(2)}</td>
                 <td>{item.rack_no}</td>
               </tr>

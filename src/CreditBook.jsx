@@ -9,6 +9,7 @@ import {
   doc,
   writeBatch,
 } from "firebase/firestore";
+import { showRoundAlert, showRoundConfirm } from "./alerts";
 
 function CreditBook() {
   const [customerIdInput, setCustomerIdInput] = useState("");
@@ -21,7 +22,11 @@ function CreditBook() {
   const fetchCustomerCredits = async (targetId) => {
     const cleanId = (targetId || "").trim();
     if (!cleanId) {
-      alert("කරුණාකර Customer ID හෝ Phone Number එක ඇතුළත් කරන්න!");
+      await showRoundAlert({
+        icon: "warning",
+        title: "දැනුම්දීමයි",
+        text: "කරුණාකර Customer ID හෝ Phone Number එක ඇතුළත් කරන්න!",
+      });
       return;
     }
 
@@ -43,7 +48,11 @@ function CreditBook() {
       setCreditItems(list);
     } catch (err) {
       console.error("Error loading credits:", err);
-      alert("Credit දත්ත ලබාගැනීමේදී දෝෂයක් ඇති විය: " + err.message);
+      await showRoundAlert({
+        icon: "error",
+        title: "දෝෂයකි",
+        text: "Credit දත්ත ලබාගැනීමේදී දෝෂයක් ඇති විය: " + err.message,
+      });
     } finally {
       setLoading(false);
     }
@@ -57,18 +66,30 @@ function CreditBook() {
   // තනි බිලක Credit එක Pay කිරීම (එම බිල ඉවත් වී Total එකෙන් අඩු වේ)
   const handlePaySingleCredit = async (item) => {
     const amount = Number(item.creditAmount || 0);
-    const ok = window.confirm(
-      `Bill No: ${item.billNo} (Rs. ${amount.toFixed(2)}) Credit එක Settle කරන්නද?`
-    );
+    const ok = await showRoundConfirm({
+      title: "Credit Settle කිරීම තහවුරු කරන්න",
+      text: `Bill No: ${item.billNo} (Rs. ${amount.toFixed(2)}) Credit එක Settle කරන්නද?`,
+      confirmButtonText: "ඔව්, Settle කරන්න",
+      cancelButtonText: "අවලංගු කරන්න",
+    });
     if (!ok) return;
 
     setSettlingId(item.id);
     try {
       await deleteDoc(doc(db, "credits", item.id));
       setCreditItems((prev) => prev.filter((c) => c.id !== item.id));
+      await showRoundAlert({
+        icon: "success",
+        title: "සාර්ථකයි",
+        text: `Bill No: ${item.billNo} Credit එක සාර්ථකව Settle කරන ලදී!`,
+      });
     } catch (err) {
       console.error("Error paying single credit:", err);
-      alert("Credit settle කිරීමේදී දෝෂයක් ඇති විය: " + err.message);
+      await showRoundAlert({
+        icon: "error",
+        title: "දෝෂයකි",
+        text: "Credit settle කිරීමේදී දෝෂයක් ඇති විය: " + err.message,
+      });
     } finally {
       setSettlingId(null);
     }
@@ -83,11 +104,14 @@ function CreditBook() {
       0
     );
 
-    const ok = window.confirm(
-      `Customer (${searchedId}) ගේ සියලුම Credit (Total: Rs. ${totalAmt.toFixed(
+    const ok = await showRoundConfirm({
+      title: "සියලු Credit Settle කිරීම තහවුරු කරන්න",
+      text: `Customer (${searchedId}) ගේ සියලුම Credit (Total: Rs. ${totalAmt.toFixed(
         2
-      )}) එකවර Settle කරන්නද?`
-    );
+      )}) එකවර Settle කරන්නද?`,
+      confirmButtonText: "ඔව්, සියල්ල Settle කරන්න",
+      cancelButtonText: "අවලංගු කරන්න",
+    });
     if (!ok) return;
 
     setSettlingAll(true);
@@ -98,9 +122,18 @@ function CreditBook() {
       });
       await batch.commit();
       setCreditItems([]);
+      await showRoundAlert({
+        icon: "success",
+        title: "සාර්ථකයි",
+        text: `Customer (${searchedId}) ගේ සියලුම Credit සාර්ථකව Settle කරන ලදී!`,
+      });
     } catch (err) {
       console.error("Error settling all credits:", err);
-      alert("සියලු Credit settle කිරීමේදී දෝෂයක් ඇති විය: " + err.message);
+      await showRoundAlert({
+        icon: "error",
+        title: "දෝෂයකි",
+        text: "සියලු Credit settle කිරීමේදී දෝෂයක් ඇති විය: " + err.message,
+      });
     } finally {
       setSettlingAll(false);
     }
