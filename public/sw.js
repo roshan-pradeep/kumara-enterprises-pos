@@ -1,4 +1,4 @@
-const CACHE_NAME = "pos-shop-cache-v2"; // version එක v2 කරන්න
+const CACHE_NAME = "tharindu-pos-v2"; // version එක v2 කරන්න
 const CORE_ASSETS = ["/", "/index.html"];
 
 self.addEventListener("install", (event) => {

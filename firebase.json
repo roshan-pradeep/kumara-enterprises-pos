@@ -1,6 +1,5 @@
 {
   "hosting": {
-    "site": "my-pos-system-219c3",
     "public": "dist",
     "ignore": [
       "firebase.json",
