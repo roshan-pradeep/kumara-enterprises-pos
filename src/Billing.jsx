@@ -1744,6 +1744,7 @@ useEffect(() => {
           
           {/* බිල්පතේ උඩම කොටස: Logo, කඩේ නම, ලිපිනය සහ දුරකථන අංකය */}
           <div style={{ textAlign: "center", borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "8px" }}>
+<<<<<<< HEAD
             <div
               style={{
                 display: "flex",
@@ -1775,6 +1776,13 @@ useEffect(() => {
 </h2>
             <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "16px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.35", margin: "0" }}>
               {lang === "si" ? "මිරිස්වත්ත, බෙන්තොට." : "Miriswatta ,Bentota."}<br/>
+=======
+            <h2 style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "48px", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
+              {lang === "si" ? "තරිඳු ස්ටෝර්ස්" : "Tharindu Stores"}
+            </h2>
+            <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "16px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
+              {lang === "si" ? "කොරකීන, ඌරගස්මංහන්දිය." : "Korakina ,Uragasmanhandiya."}<br/>
+>>>>>>> 81665b61f2dff30dccbf9d9f4a4c3911c505ab3c
               
               0342271099<br/>
               <b>{lang === "si" ? "ඔබේ විශ්වාසය අපේ වගකීමයි" : "Your trust is our responsibility."}</b>
@@ -1958,6 +1966,17 @@ useEffect(() => {
   <h2 style={{ fontFamily: "'Poppins', sans-serif", fontWeight: "bold", fontSize: "20px", color: isDarkMode ? '#fff' : '#000', margin: "0 0 5px 0" }}>
     {lang === "si" ? "ස්තුතියි.නැවත එන්න" : "Thank You.Come Again."}
   </h2>
+
+  <h3 style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "15px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
+    අඩුම මිලට හොදම දේ
+  </h3>
+
+   <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "10px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
+    සිල්ලර සහ ග්‍රොසරි භාණ්ඩ, සියළුම ප්ලාස්ටික් භාණ්ඩ, සියළුම පාසැල් උපකරණ, ඇතුළු නිෂ්පාදන <br />
+     දැන් ඔබට අපෙන් ඉතා අඩු මිලට මිලදි ගතහැක.
+  </p>
+
+
   <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "10px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
     POS SYSTEM by @ Layer.lk 0768930288.
   </p>

@@ -37,6 +37,7 @@ function AddProduct() {
   // Input Fields වල අගයන් වෙනස් වන විට State එක යාවත්කාලීන කිරීම
   const handleInputChange = (e) => {
     const { name, value } = e.target;
+<<<<<<< HEAD
     if (name === "bulk_price") {
       setProduct((prev) => ({
         ...prev,
@@ -45,6 +46,13 @@ function AddProduct() {
       }));
     } else {
       setProduct((prev) => ({ ...prev, [name]: value }));
+=======
+    setProduct({ ...product, [name]: value });
+
+    // Barcode එක හෝ නම ටයිප් කරන විට Live suggestions සෙවීම
+    if (name === "upc_code" ) {
+      fetchLiveSuggestions(value);
+>>>>>>> 81665b61f2dff30dccbf9d9f4a4c3911c505ab3c
     }
   };
 
