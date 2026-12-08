@@ -1,4 +1,4 @@
-const CACHE_NAME = "pos-cache-v1";
+const CACHE_NAME = "pos-shop-cache-v2"; // version එක v2 කරන්න
 const CORE_ASSETS = ["/", "/index.html"];
 
 self.addEventListener("install", (event) => {
@@ -25,15 +25,33 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
+  // Local dev server (Vite) requests skip කිරීම
+  const isLocalDev =
+    self.location.hostname === "localhost" || self.location.hostname === "127.0.0.1";
+  if (
+    isLocalDev &&
+    (url.pathname.startsWith("/@") ||
+      url.pathname.includes("vite") ||
+      url.searchParams.has("t"))
+  ) {
+    return;
+  }
+
   if (event.request.mode === "navigate") {
     event.respondWith(
       fetch(event.request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put("/index.html", copy));
+          }
           return res;
         })
-        .catch(() => caches.match("/index.html"))
+        .catch(async () => {
+          const cachedIndex = await caches.match("/index.html");
+          if (cachedIndex) return cachedIndex;
+          return fetch("/index.html").catch(() => Response.error());
+        })
     );
     return;
   }
@@ -41,13 +59,16 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
-      return fetch(event.request).then((res) => {
-        if (res && res.status === 200) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-        }
-        return res;
-      });
+
+      return fetch(event.request)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return res;
+        })
+        .catch(() => Response.error());
     })
   );
 });

@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { db } from "./firebase";
 import { collection, query, where, getDocs, getDoc,setDoc, addDoc, doc, updateDoc, increment } from "firebase/firestore";
 import { useAuth } from "./AuthContext";
+import { showRoundAlert } from "./alerts"; // path එක ඔයාගේ folder structure එකට අනුව adjust කරගන්න
 
 function Billing() {
   const { cashier } = useAuth();
@@ -280,8 +281,10 @@ useEffect(() => {
   // බිල් එක Hold කිරීම
   const handleHoldBill = useCallback(() => {
     if (cart.length === 0) {
-      setErrorMsg("⚠️ හෝල්ඩ් කිරීමට කාට් එකේ අයිතම කිසිවක් නැත!");
-      setTimeout(() => setErrorMsg(""), 3000);
+      showRoundAlert(
+        "warning",
+        "හෝල්ඩ් කිරීමට කාට් එකේ අයිතම කිසිවක් නැත!"
+      );
       return;
     }
 
@@ -305,9 +308,7 @@ useEffect(() => {
     const maxNo = Math.max(lastSavedNo, ...heldNumbers, 1000);
 
     setBillNo(maxNo + 1);
-
-    setErrorMsg("✅ බිල්පත සාර්ථකව Hold කරන ලදී!");
-    setTimeout(() => setErrorMsg(""), 3000);
+showRoundAlert("success", "බිල්පත සාර්ථකව Hold කරන ලදී!");
   }, [cart, billNo, heldBills]);
 
   // Hold බිල් එක නැවත Resume කිරීම
@@ -317,41 +318,38 @@ useEffect(() => {
     
     setHeldBills((prev) => prev.filter((b) => b.id !== heldBill.id));
     setShowHeldModal(false);
-
-    setErrorMsg("✅ බිල්පත නැවත ලබාගන්නා ලදී!");
-    setTimeout(() => setErrorMsg(""), 3000);
+showRoundAlert("success", "බිල්පත නැවත ලබාගන්නා ලදී!");
   }, []);
   
 
   
-    
-   // ඊළඟ බිල්පතට යාම හෝ පේමන්ට් මොඩල් එක විවෘත කිරීම
+  // ඊළඟ බිල්පතට යාම හෝ පේමන්ට් මොඩල් එක විවෘත කිරීම
   const handleNextBill = useCallback(() => {
     // කාට් එක හිස් නම් (කිසිම item එකක් එකතු කර නැත්නම්) ඉදිරියට යෑම වළක්වයි
     if (cart.length === 0) {
-      setErrorMsg("⚠️ කරුණාකර මුලින්ම බිල්පතට අයිතම (Items) එකතු කරන්න!");
-      
-      // තත්පර 3 කින් පසු එම මැසේජ් එක ස්වයංක්‍රීයව අතුරුදහන් වීමට
-      setTimeout(() => {
-        setErrorMsg("");
-      }, 3000);
-      
+      showRoundAlert(
+        "warning",
+        "කරුණාකර මුලින්ම බිල්පතට අයිතම (Items) එකතු කරන්න!"
+      );
       return; // ඉදිරියට යෑම සම්පූර්ණයෙන්ම නවත්වයි
     }
-    
+
     // කාට් එකේ items තියෙනවා නම්, පේමන්ට් මොඩල් එක (Cash/Card තෝරන එක) ඕපන් කරයි
-    setErrorMsg(""); // කලින් එරෝ එකක් තිබුණ නම් මකා දමයි
     setShowModal(true);
     setModalStep(-1);
   }, [cart]);
-
   
 
 
  // කලින් ගැසූ බිල් සෙවීම
   const handleBillSearch = async () => {
     if (!searchBillNo) {
-      alert(lang === "si" ? "தயவுசெய்து බිල් අංකයක් ඇතුළත් කරන්න!" : "Please enter a bill number!");
+      showRoundAlert(
+        "warning",
+        lang === "si"
+          ? "කරුණාකර බිල් අංකයක් ඇතුළත් කරන්න!"
+          : "Please enter a bill number!"
+      );
       return;
     }
     try {
@@ -370,7 +368,6 @@ useEffect(() => {
           cardLast4: billData.cardDetails?.last4 || ""
         });
         
-        // **මෙන්න මේ විදිහට වෙනස් කරන්න:**
         setSearchedBillData(billData); // බිල් එකේ මුල් ඩේටා (දිනය, වෙලාව ආදී සියල්ල) මෙතැනට දාන්න
         setSearchedBill(true);         // බිල් එකක් සර්ච් කළ බවට True කරන්න
         
@@ -378,10 +375,19 @@ useEffect(() => {
         setSearchBillNo("");
         setSearchFocusStep(0);
       } else {
-        alert(lang === "si" ? "එම බිල් අංකය හමු නොවීය!" : "Bill not found!");
+        showRoundAlert(
+          "error",
+          lang === "si" ? "එම බිල් අංකය හමු නොවීය!" : "Bill not found!"
+        );
       }
     } catch (error) {
       console.error("Error searching bill:", error);
+      showRoundAlert(
+        "error",
+        lang === "si"
+          ? "බිල්පත සෙවීමේදී දෝෂයක් ඇති විය!"
+          : "Error searching bill!"
+      );
     }
   };
     
@@ -483,13 +489,22 @@ useEffect(() => {
             return newCart;
           });
 
-          setBarcode("");
+         setBarcode("");
         } else {
-          alert(lang === "si" ? "භාණ්ඩය හමු නොවීය!" : "Product not found!");
+          showRoundAlert(
+            "error",
+            lang === "si" ? "භාණ්ඩය හමු නොවීය!" : "Product not found!"
+          );
           setBarcode("");
         }
       } catch (err) {
         console.error("Product search error:", err);
+        showRoundAlert(
+          "error",
+          lang === "si"
+            ? "භාණ්ඩය සෙවීමේදී දෝෂයක් ඇති විය!"
+            : "Error searching product!"
+        );
       }
     }
   };
@@ -670,29 +685,40 @@ useEffect(() => {
       return; 
     }
 
-    const pointsToRedeem = parseInt(redeemPointsInput) || 0;
+   const pointsToRedeem = parseInt(redeemPointsInput) || 0;
 
     if (pointsToRedeem <= 0) {
       return; // 0 හෝ ඊට අඩු නම් alert පෙන්වීමෙන් තොරව නිකම්ම මග හරියි
     }
 
     if (pointsToRedeem > customerPoints) {
-      alert("කස්ටමර් සතුව ප්‍රමාණවත් පොයින්ට්ස් නොමැත! (පවතින පොයින්ට්ස්: " + customerPoints + ")");
+      showRoundAlert(
+        "warning",
+        `කස්ටමර් සතුව ප්‍රමාණවත් පොයින්ට්ස් නොමැත! (පවතින පොයින්ට්ස්: ${customerPoints})`
+      );
       return;
     }
 
     const discountAmount = pointsToRedeem; // 1 Point = Rs. 1.00
-    const currentSubtotal = cart.reduce((sum, item) => sum + (item.ourPrice * item.qty), 0);
-    
+    const currentSubtotal = cart.reduce(
+      (sum, item) => sum + item.ourPrice * item.qty,
+      0
+    );
+
     if (discountAmount > currentSubtotal) {
-      alert("බිල් මුදලට වඩා වැඩි පොයින්ට්ස් ප්‍රමාණයක් රිඩීම් කළ නොහැක!");
+      showRoundAlert(
+        "warning",
+        "බිල් මුදලට වඩා වැඩි පොයින්ට්ස් ප්‍රමාණයක් රිඩීම් කළ නොහැක!"
+      );
       return;
     }
 
     setRedeemedDiscount(discountAmount);
-    alert("සාර්ථකයි! රු. " + discountAmount + " ක වට්ටමක් බිල් එකට යෙදිණි.");
+    showRoundAlert(
+      "success",
+      `සාර්ථකයි! රු. ${discountAmount} ක වට්ටමක් බිල් එකට යෙදිණි.`
+    );
   };
-
 
   // 🌟 5. Subtotal, TotalSavings සහ Total ගණනය කිරීම (Redeemed Discount අඩු වීම සමඟ)
   const subtotal = useMemo(() => cart.reduce((sum, item) => sum + (item.ourPrice * item.qty), 0), [cart]);
@@ -710,7 +736,10 @@ const withTimeout = (promise, ms = 500) =>
 const persistBillAndCredit = useCallback(
   async (shouldPrint, creditInfo = null) => {
     if (cart.length === 0) {
-      alert(lang === "si" ? "කරත්තය හිස්ය!" : "Cart is empty!");
+      showRoundAlert(
+        "warning",
+        lang === "si" ? "කරත්තය හිස්ය!" : "Cart is empty!"
+      );
       return;
     }
 
@@ -1061,14 +1090,18 @@ const persistBillAndCredit = useCallback(
       const nextNo = getNextBillNo();
       setBillNo(nextNo);
 
-      setTimeout(() => {
+     setTimeout(() => {
         if (barcodeInputRef.current) barcodeInputRef.current.focus();
       }, 100);
     } catch (error) {
       console.error("Firestore sync error:", error);
-      alert("දත්ත සුරැකීමේදී දෝෂයක් ඇති විය: " + error.message);
+      showRoundAlert(
+        "error",
+        `දත්ත සුරැකීමේදී දෝෂයක් ඇති විය: ${error.message}`
+      );
     }
   },
+
   [
     cart,
     lang,
@@ -1091,7 +1124,10 @@ const persistBillAndCredit = useCallback(
 const finishBilling = useCallback(
   async (shouldPrint) => {
     if (cart.length === 0) {
-      alert(lang === "si" ? "කරත්තය හිස්ය!" : "Cart is empty!");
+      showRoundAlert(
+        "warning",
+        lang === "si" ? "කරත්තය හිස්ය!" : "Cart is empty!"
+      );
       return;
     }
 
@@ -3043,24 +3079,27 @@ useEffect(() => {
         />
       </div>
 
-      {/* 3. Save & 4. Exit Buttons */}
-      {(() => {
-        const handleSaveCredit = async () => {
-          if (savingCredit) return;
-          const cleanCustId = String(creditCustomerId || "").trim();
-          const amt = parseFloat(creditPriceInput);
-          if (!cleanCustId) {
-            alert("කරුණාකර Customer ID හෝ Phone Number එක ඇතුළත් කරන්න!");
-            if (creditCustomerIdRef.current) {
-              creditCustomerIdRef.current.focus();
-              creditCustomerIdRef.current.select();
-            }
-            return;
-          }
-          if (isNaN(amt) || amt <= 0) {
-            alert("නිවැරදි Credit Price එකක් ඇතුළත් කරන්න!");
-            return;
-          }
+     {/* 3. Save & 4. Exit Buttons */}
+{(() => {
+  const handleSaveCredit = async () => {
+    if (savingCredit) return;
+    const cleanCustId = String(creditCustomerId || "").trim();
+    const amt = parseFloat(creditPriceInput);
+    if (!cleanCustId) {
+      showRoundAlert(
+        "warning",
+        "කරුණාකර Customer ID හෝ Phone Number එක ඇතුළත් කරන්න!"
+      );
+      if (creditCustomerIdRef.current) {
+        creditCustomerIdRef.current.focus();
+        creditCustomerIdRef.current.select();
+      }
+      return;
+    }
+    if (isNaN(amt) || amt <= 0) {
+      showRoundAlert("warning", "නිවැරදි Credit Price එකක් ඇතුළත් කරන්න!");
+      return;
+    }
           setSavingCredit(true);
           try {
             if (typeof persistBillAndCredit === "function") {

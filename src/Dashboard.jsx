@@ -21,6 +21,7 @@ function Dashboard() {
 
   // Month & Top Selling Items States
   const [allBills, setAllBills] = useState([]);
+  const [billFifoProfits, setBillFifoProfits] = useState({});
   const [selectedMonth, setSelectedMonth] = useState(() => {
     const now = new Date();
     const year = now.getFullYear();
@@ -119,11 +120,15 @@ function Dashboard() {
           }
         });
 
-        // 2. Purchases ලබා ගැනීම (Reset cutoff එකෙන් පසු ඒවා පමණක් Stock සඳහා)
+        // 2. Purchases ලබා ගැනීම (FIFO batches සහ Stock totals සඳහා)
         const purchasesSnapshot = await getDocs(collection(db, "purchases"));
         const purchaseTotals = {};
+        const rawPurchases = [];
+
         purchasesSnapshot.docs.forEach((docSnap) => {
           const data = docSnap.data();
+          rawPurchases.push({ id: docSnap.id, ...data });
+
           const barcode = (data.barcode || data.upc)?.trim();
           const qty = parseFloat(data.qty || data.quantity) || 0;
           const purCost = parseFloat(
@@ -146,6 +151,35 @@ function Dashboard() {
 
         setProductsCostMap(productsMap);
 
+        // FIFO Batch Queue සකස් කිරීම (පරණම purchase batch එක මුලින් එන සේ)
+        const fifoBatchesByBarcode = {};
+        const sortedPurchases = [...rawPurchases].sort((a, b) => {
+          const timeA = getDocTimestampMs(a);
+          const timeB = getDocTimestampMs(b);
+          if (timeA !== timeB) return timeA - timeB;
+          return String(a.invoiceNo || "").localeCompare(
+            String(b.invoiceNo || ""),
+            undefined,
+            { numeric: true }
+          );
+        });
+
+        sortedPurchases.forEach((p) => {
+          const barcode = (p.barcode || p.upc)?.trim();
+          const qty = parseFloat(p.qty || p.quantity) || 0;
+          const unitCost =
+            parseFloat(p.price ?? p.cost ?? p.purchasePrice ?? 0) || 0;
+          if (!barcode || qty <= 0) return;
+
+          if (!fifoBatchesByBarcode[barcode]) {
+            fifoBatchesByBarcode[barcode] = [];
+          }
+          fifoBatchesByBarcode[barcode].push({
+            remainingQty: qty,
+            unitCost,
+          });
+        });
+
         // 3. Bills ලබා ගැනීම
         const billsSnapshot = await getDocs(collection(db, "bills"));
         const salesTotals = {};
@@ -162,8 +196,66 @@ function Dashboard() {
         const todayDateStr = `${year}/${month}/${day}`;
 
         billsSnapshot.docs.forEach((docSnap) => {
-          const bill = docSnap.data();
-          billsList.push({ id: docSnap.id, ...bill });
+          billsList.push({ id: docSnap.id, ...docSnap.data() });
+        });
+
+        // FIFO සඳහා bills කාලානුක්‍රමිකව sort කිරීම (පරණම bill එක මුලින්)
+        const chronologicalBills = [...billsList].sort(
+          (a, b) => getDocTimestampMs(a) - getDocTimestampMs(b)
+        );
+
+        const profitByBillId = {};
+
+        chronologicalBills.forEach((bill) => {
+          let billFifoProfit = 0;
+
+          if (bill.items && Array.isArray(bill.items)) {
+            bill.items.forEach((item) => {
+              const qty = parseFloat(item.qty || item.quantity || 0);
+              const sellingPrice = parseFloat(item.ourPrice || item.price || 0);
+              const barcode = (item.upc || item.barcode || item.code)?.trim();
+
+              if (!qty || qty <= 0) return;
+
+              let neededQty = qty;
+              let itemFifoProfit = 0;
+
+              const queue = barcode ? fifoBatchesByBarcode[barcode] || [] : [];
+              for (const batch of queue) {
+                if (neededQty <= 0) break;
+                if (batch.remainingQty <= 0) continue;
+
+                const takeQty = Math.min(batch.remainingQty, neededQty);
+                batch.remainingQty -= takeQty;
+                neededQty -= takeQty;
+
+                if (batch.unitCost > 0 && sellingPrice > batch.unitCost) {
+                  itemFifoProfit += (sellingPrice - batch.unitCost) * takeQty;
+                }
+              }
+
+              // Batch stock ඉවර වී තවත් qty ඉතිරි නම් fallback cost පාවිච්චි කිරීම
+              if (neededQty > 0) {
+                let fallbackCost = parseFloat(
+                  item.cost ||
+                    item.purchasePrice ||
+                    item.buyingPrice ||
+                    item.cost_price ||
+                    0
+                );
+                if (fallbackCost === 0 && barcode && productsMap[barcode]) {
+                  fallbackCost = productsMap[barcode].cost;
+                }
+                if (fallbackCost > 0 && sellingPrice > fallbackCost) {
+                  itemFifoProfit += (sellingPrice - fallbackCost) * neededQty;
+                }
+              }
+
+              billFifoProfit += itemFifoProfit;
+            });
+          }
+
+          profitByBillId[bill.id] = billFifoProfit;
 
           const billDateOnly = bill.date
             ? bill.date.split(" ")[0].replace(/-/g, "/")
@@ -172,29 +264,7 @@ function Dashboard() {
           if (billDateOnly === todayDateStr) {
             tSales += parseFloat(bill.total || 0);
             tBillsCount++;
-
-            if (bill.items && Array.isArray(bill.items)) {
-              bill.items.forEach((item) => {
-                const qty = parseFloat(item.qty || item.quantity || 0);
-                const sellingPrice = parseFloat(item.ourPrice || item.price || 0);
-                const barcode = (item.upc || item.barcode || item.code)?.trim();
-
-                let costPrice = parseFloat(
-                  item.cost ||
-                    item.purchasePrice ||
-                    item.buyingPrice ||
-                    item.cost_price ||
-                    0
-                );
-                if (costPrice === 0 && barcode && productsMap[barcode]) {
-                  costPrice = productsMap[barcode].cost;
-                }
-
-                if (costPrice > 0 && sellingPrice > costPrice) {
-                  tProfit += (sellingPrice - costPrice) * qty;
-                }
-              });
-            }
+            tProfit += billFifoProfit;
           }
 
           if (resetCutoffMs > 0) {
@@ -213,11 +283,12 @@ function Dashboard() {
           }
         });
 
+        setBillFifoProfits(profitByBillId);
         setTodaySales(tSales);
         setTodayProfit(tProfit);
         setTodayBillsCount(tBillsCount);
-        setRecentBills(billsList.slice(-5).reverse());
-        setAllBills(billsList);
+        setRecentBills(chronologicalBills.slice(-5).reverse());
+        setAllBills(chronologicalBills);
 
         // 4. Stock.jsx සමඟ සමානව දැනට පවතින Products වල Low Stock (Stock <= 5) items සහ ගණන ගණනය කිරීම
         const lowItems = [];
@@ -250,7 +321,7 @@ function Dashboard() {
     fetchDashboardData();
   }, []);
 
-  // තෝරාගත් මාසයට අදාළව Top 10 Selling Items සහ Monthly Revenue/Profit ගණනය කිරීම
+  // තෝරාගත් මාසයට අදාළව Top 10 Selling Items සහ Monthly Revenue/FIFO Profit ගණනය කිරීම
   useEffect(() => {
     if (!selectedMonth || allBills.length === 0) {
       setMonthlyTopItems([]);
@@ -274,6 +345,7 @@ function Dashboard() {
           if (bYear === selYear && bMonth === selMonth) {
             const billTotal = parseFloat(bill.total || 0);
             totalRev += billTotal;
+            totalProf += billFifoProfits[bill.id] || 0;
 
             if (bill.items && Array.isArray(bill.items)) {
               bill.items.forEach((item) => {
@@ -287,24 +359,12 @@ function Dashboard() {
                   item.itemNameSi ||
                   item.itemNameEn ||
                   "Unknown Item";
-                const barcode = (item.upc || item.barcode || item.code)?.trim() || name;
+                const barcode =
+                  (item.upc || item.barcode || item.code)?.trim() || name;
                 const qty = parseFloat(item.qty || item.quantity || 0);
-                const sellingPrice = parseFloat(item.ourPrice || item.price || 0);
-
-                let costPrice = parseFloat(
-                  item.cost ||
-                    item.purchasePrice ||
-                    item.buyingPrice ||
-                    item.cost_price ||
-                    0
+                const sellingPrice = parseFloat(
+                  item.ourPrice || item.price || 0
                 );
-                if (costPrice === 0 && barcode && productsCostMap[barcode]) {
-                  costPrice = productsCostMap[barcode].cost;
-                }
-
-                if (costPrice > 0 && sellingPrice > costPrice) {
-                  totalProf += (sellingPrice - costPrice) * qty;
-                }
 
                 if (!itemSalesMap[barcode]) {
                   itemSalesMap[barcode] = {
@@ -325,9 +385,11 @@ function Dashboard() {
     setMonthlyRevenue(totalRev);
     setMonthlyProfit(totalProf);
 
-    const sortedItems = Object.values(itemSalesMap).sort((a, b) => b.qty - a.qty);
+    const sortedItems = Object.values(itemSalesMap).sort(
+      (a, b) => b.qty - a.qty
+    );
     setMonthlyTopItems(sortedItems.slice(0, 10));
-  }, [selectedMonth, allBills, productsCostMap]);
+  }, [selectedMonth, allBills, billFifoProfits, productsCostMap]);
 
   return (
     <div
@@ -354,8 +416,8 @@ function Dashboard() {
         <div>
           <h1 style={{ margin: "0 0 5px 0", fontSize: "28px" }}>Dashboard</h1>
           <p style={{ margin: 0, color: isDarkMode ? "#aaa" : "#666" }}>
-            <b style={{ color: "#27ae60" }}>{cashier}</b>! පද්ධතියේ වත්මන් තත්ත්වය
-            මෙන්න.
+            <b style={{ color: "#27ae60" }}>{cashier}</b>! පද්ධතියේ වත්මන්
+            තත්ත්වය මෙන්න.
           </p>
         </div>
         <div
@@ -368,7 +430,10 @@ function Dashboard() {
           }}
         >
           📅 {new Date().toLocaleDateString()} | ⏰{" "}
-          {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          {new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
         </div>
       </div>
 
@@ -483,7 +548,9 @@ function Dashboard() {
           >
             <h2 style={{ margin: 0, fontSize: "24px", color: "#e74c3c" }}>
               {loading ? "Loading..." : lowStockCount}{" "}
-              <span style={{ fontSize: "12px", fontWeight: "normal" }}>Items</span>
+              <span style={{ fontSize: "12px", fontWeight: "normal" }}>
+                Items
+              </span>
             </h2>
             <button
               type="button"
@@ -611,8 +678,12 @@ function Dashboard() {
                     <th style={{ padding: "10px", textAlign: "center" }}>
                       Purchases Qty
                     </th>
-                    <th style={{ padding: "10px", textAlign: "center" }}>Sale Qty</th>
-                    <th style={{ padding: "10px", textAlign: "right" }}>Stock</th>
+                    <th style={{ padding: "10px", textAlign: "center" }}>
+                      Sale Qty
+                    </th>
+                    <th style={{ padding: "10px", textAlign: "right" }}>
+                      Stock
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
