@@ -1,5 +1,7 @@
 {
   "projects": {
-    "default": "tharindu-pos"
-  }
+    "default": "chinthaka-motors-pos"
+  },
+  "targets": {},
+  "etags": {}
 }
