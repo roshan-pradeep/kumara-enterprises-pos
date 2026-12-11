@@ -1783,12 +1783,12 @@ useEffect(() => {
             </div>
 
             <h2 style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "30px", lineHeight: "1.1", whiteSpace: "nowrap", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
-  {lang === "si" ? "තරිදු ස්ටෝර්ස්" : "Tharindu Stores"}
+  {lang === "si" ? "චින්තක මෝටර්ස්" : "Chinthaka Motors"}
 </h2>
             <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "16px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.35", margin: "0" }}>
-              {lang === "si" ? "කොරකීන, ඌරගස්මන්හන්දිය." : "Korakin ,Uragasmanhandiya."}<br/>
+              {lang === "si" ? "මිරිස්වත්ත.බෙන්තොට" : "Miriswatta,Bentota."}<br/>
               
-              0770291911<br/>
+              034-2271099<br/>
               <b>{lang === "si" ? "ඔබේ විශ්වාසය අපේ වගකීමයි" : "Your trust is our responsibility."}</b>
               
             </p>
