@@ -95,7 +95,7 @@ export default function Stock() {
         }
       });
 
-      // 3. Bills / Sales (Reset කළ වේලාවට පසු විකුණුම්)
+      // 3. Bills / Sales (Reset කළ වේලාවට පසු විකුණුම් - Return වූ Qty අඩු කර Net Sold Qty ගනී)
       const billsSnapshot = await getDocs(collection(db, "bills"));
       const salesTotals = {};
 
@@ -108,9 +108,11 @@ export default function Stock() {
         if (data.items && Array.isArray(data.items)) {
           data.items.forEach((item) => {
             const barcode = (item.upc || item.barcode)?.trim();
-            const qty = parseFloat(item.qty || item.quantity) || 0;
+            const soldQty = parseFloat(item.qty || item.quantity) || 0;
+            const returnedQty = parseFloat(item.returnedQty) || 0;
+            const netSoldQty = Math.max(0, soldQty - returnedQty);
             if (barcode && productsMap[barcode]) {
-              salesTotals[barcode] = (salesTotals[barcode] || 0) + qty;
+              salesTotals[barcode] = (salesTotals[barcode] || 0) + netSoldQty;
             }
           });
         }

@@ -3,6 +3,7 @@ import { db } from "./firebase";
 import { collection, query, where, getDocs, getDoc,setDoc, addDoc, doc, updateDoc, increment } from "firebase/firestore";
 import { useAuth } from "./AuthContext";
 import { showRoundAlert } from "./alerts"; // path එක ඔයාගේ folder structure එකට අනුව adjust කරගන්න
+import ItemReturnModal from "./components/ItemReturnModal";
 
 function Billing() {
   const { cashier } = useAuth();
@@ -70,6 +71,9 @@ const [showReceiptCreditSummary, setShowReceiptCreditSummary] = useState(false);
 const [activeModalField, setActiveModalField] = useState(null);
 const [cashMethodSelected, setCashMethodSelected] = useState(false);
 const [selectedCreditBtn, setSelectedCreditBtn] = useState(null);
+const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
+
+
   
 
   // ප්‍රධාන බැංකු ලැයිස්තුව
@@ -1578,23 +1582,31 @@ if (showModal) {
 
 
 
-  // Keyboard Shortcuts (Ctrl+H, Ctrl+U) සහ Arrow Key Navigation
+  // Keyboard Shortcuts (Ctrl+H, Ctrl+U, Ctrl+I) සහ Arrow Key Navigation
 useEffect(() => {
   const handleKeyDown = (e) => {
     // 1. Ctrl + H එබූ විට Bill එක Hold කිරීම
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h') {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "h") {
       e.preventDefault();
       handleHoldBill();
     }
 
     // 2. Ctrl + U එබූ විට Held Bills Modal එක ඇරීම / වැසීම
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'u') {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "u") {
       e.preventDefault();
       setShowHeldModal((prev) => {
         if (!prev) setSelectedIndex(0); // ඇරෙනකොට පළමු බිල් එක Select කර තබයි
         return !prev;
       });
     }
+
+    // 3. Ctrl + I එබූ විට Item Return Modal එක ඇරීම / වැසීම
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "i") {
+      e.preventDefault();
+      setIsReturnModalOpen((prev) => !prev);
+    }
+
+    // ... මීට පහළින් තියෙන අනිත් shortcut / arrow key checks එහෙම්මම තියන්න
 
     // 3. Held Modal එක ඇරලා තියෙන වෙලාවට ESC, Arrow Keys සහ Enter වැඩ කිරීම
     if (showHeldModal) {
@@ -1797,36 +1809,36 @@ useEffect(() => {
             </div>
           </div>
         
-          {/* බිල් අයිටම් එකතු කරන සහ පෙන්වන මේසය (Table) */}
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead>
-              <tr style={{ borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, textAlign: "left", fontSize: "20px" }}>
-                <th style={{ padding: "5px", width: "45px" }}>{lang === "si" ? "ප්‍රමාණය" : "Qty"}</th>
-                <th style={{ padding: "5px", textAlign: "center" }}>{lang === "si" ? "සදහන් මිල" : "Mkt Price"}</th>
-                <th style={{ padding: "5px", textAlign: "center" }}>{lang === "si" ? "අපේ මිල" : "Our Price"}</th>
-                <th style={{ padding: "5px", textAlign: "right" }}>{lang === "si" ? "එකතුව" : "Total"}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cart.map((item, i) => (
-                <tr key={item.id || i} style={{ borderBottom: `1px dashed ${isDarkMode ? '#444' : '#ccc'}` }}>
-                  <td colSpan="4" style={{ padding: "8px 0" }}>
-                    
-                    {/* භාණ්ඩයේ නම සහ අයිටම් එක ඉවත් කිරීමට (Remove) ඇති බොත්තම */}
-                    {!searchedBill && (
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "3px" }}>
-                      <span style={{ fontWeight: "bold", color: isDarkMode ? '#fff' : 'black', fontSize: "14px" }}>
-                        {lang === "si" ? item.nameSi : item.nameEn}
-                      </span>
-                      <button 
-                        onClick={() => removeItem(i)} 
-                        title="Remove Item"
-                        style={{ background: 'transparent', border: 'none', color: '#e74c3c', cursor: 'pointer', fontSize: '16px', fontWeight: 'bold', padding: '0 5px' }}
-                      >
-                        ×
-                      </button>
-                    </div>
-                    )}
+         {/* බිල් අයිටම් එකතු කරන සහ පෙන්වන මේසය (Table) */}
+<table style={{ width: "100%", borderCollapse: "collapse" }}>
+  <thead>
+    <tr style={{ borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, textAlign: "left", fontSize: "20px" }}>
+      <th style={{ padding: "5px", width: "45px" }}>{lang === "si" ? "ප්‍රමාණය" : "Qty"}</th>
+      <th style={{ padding: "5px", textAlign: "center" }}>{lang === "si" ? "සදහන් මිල" : "Mkt Price"}</th>
+      <th style={{ padding: "5px", textAlign: "center" }}>{lang === "si" ? "අපේ මිල" : "Our Price"}</th>
+      <th style={{ padding: "5px", textAlign: "right" }}>{lang === "si" ? "එකතුව" : "Total"}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {cart.map((item, i) => (
+      <tr key={item.id || i} style={{ borderBottom: `1px dashed ${isDarkMode ? '#444' : '#ccc'}` }}>
+        <td colSpan="4" style={{ padding: "8px 0" }}>
+          
+          {/* භාණ්ඩයේ නම සහ අයිටම් එක ඉවත් කිරීමට (Remove) ඇති බොත්තම */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "3px" }}>
+            <span style={{ fontWeight: "bold", color: isDarkMode ? '#fff' : 'black', fontSize: "14px" }}>
+              {lang === "si" ? (item.nameSi || item.nameEn || "") : (item.nameEn || item.nameSi || "")}
+            </span>
+            {!searchedBill && (
+              <button 
+                onClick={() => removeItem(i)} 
+                title="Remove Item"
+                style={{ background: 'transparent', border: 'none', color: '#e74c3c', cursor: 'pointer', fontSize: '16px', fontWeight: 'bold', padding: '0 5px' }}
+              >
+                ×
+              </button>
+            )}
+          </div>
                     
                    {/* ප්‍රමාණය, මාකට් ප්‍රයිස්, අපේ මිල සහ එකතුව වෙනස් කළ හැකි Input කොටු */}
 <div style={{ display: "grid", gridTemplateColumns: "55px 1fr 1fr 1fr", alignItems: "center", gap: "6px" }}>
@@ -2025,203 +2037,266 @@ useEffect(() => {
       </div>
 
       {/* දකුණු පැත්තේ ක්‍රියාකාරී බොත්තම් (Action Buttons) */}
-      <div style={{ display: "flex", flexDirection: "column", gap: "10px", height: "fit-content", width: "220px" }}>
-        
-         
+<div style={{ display: "flex", flexDirection: "column", gap: "10px", height: "fit-content", width: "220px" }}>
+  {/* බිල්පත් සෙවීමට ඇති බොත්තම */}
+  {!searchedBill && (
+    <button
+      onClick={() => setSearchMode(!searchMode)}
+      style={{
+        padding: "15px",
+        backgroundColor: "#27ae60",
+        color: "white",
+        border: "none",
+        cursor: "pointer",
+        borderRadius: "4px",
+      }}
+    >
+      Search Bill [Ctrl+S]
+    </button>
+  )}
 
-        {/* බිල්පත් සෙවීමට ඇති බොත්තම */}
+  {searchMode && (
+    <div
+      style={{
+        backgroundColor: "#dcdcdc",
+        border: "2px solid #3498db",
+        borderRadius: "12px",
+        padding: "18px",
+        boxShadow: "0 6px 16px rgba(0,0,0,0.25)",
+        width: "280px",
+        position: "absolute",
+        zIndex: 1000,
+        top: "120px",
+      }}
+    >
+      <div
+        style={{
+          textAlign: "center",
+          fontWeight: "bold",
+          fontSize: "18px",
+          marginBottom: "15px",
+          color: "#000",
+          fontFamily: "sans-serif",
+        }}
+      >
+        Search Bill
+      </div>
 
-        {!searchedBill && (
-        <button onClick={() => setSearchMode(!searchMode)} style={{ padding: "15px", backgroundColor: "#27ae60", color: "white", border: "none", cursor: "pointer", borderRadius: '4px' }}>
-          Search Bill [Ctrl+S]
+      <input
+        ref={searchInputRef}
+        type="text"
+        placeholder="Enter Bill No"
+        value={searchBillNo}
+        onChange={(e) => setSearchBillNo(e.target.value)}
+        onFocus={() => setSearchFocusStep(0)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            setSearchFocusStep(1);
+          }
+        }}
+        style={{
+          width: "100%",
+          padding: "10px 12px",
+          boxSizing: "border-box",
+          background: "#ffffff",
+          color: "#000",
+          border: searchFocusStep === 0 ? "2px solid #2980b9" : "1px solid #777",
+          borderRadius: "2px",
+          marginBottom: "15px",
+          fontSize: "14px",
+          outline: "none",
+        }}
+      />
+
+      <div style={{ display: "flex", gap: "10px" }}>
+        <button
+          ref={searchBtnRef}
+          onClick={handleBillSearch}
+          onFocus={() => setSearchFocusStep(1)}
+          style={{
+            flex: 1,
+            padding: "10px",
+            backgroundColor: "#27ae60",
+            color: "white",
+            border: searchFocusStep === 1 ? "3px solid #111" : "none",
+            cursor: "pointer",
+            borderRadius: "2px",
+            fontWeight: "bold",
+            fontSize: "14px",
+            outline: "none",
+          }}
+        >
+          Search
         </button>
-         )}
-
-        
-        {searchMode && (
-          <div style={{ 
-            backgroundColor: "#dcdcdc", 
-            border: "2px solid #3498db", 
-            borderRadius: '12px', 
-            padding: "18px", 
-            boxShadow: "0 6px 16px rgba(0,0,0,0.25)",
-            width: "280px",
-            position: "absolute",
-            zIndex: 1000,
-            top: "120px"
-          }}>
-            <div style={{ textAlign: "center", fontWeight: "bold", fontSize: "18px", marginBottom: "15px", color: "#000", fontFamily: "sans-serif" }}>
-              Search Bill
-            </div>
-            
-            
-            <input 
-              ref={searchInputRef}
-              type="text" 
-              placeholder="Enter Bill No" 
-              value={searchBillNo} 
-              onChange={(e) => setSearchBillNo(e.target.value)} 
-              onFocus={() => setSearchFocusStep(0)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  setSearchFocusStep(1);
-                }
-              }}
-              style={{ 
-                width: "100%", 
-                padding: "10px 12px", 
-                boxSizing: "border-box", 
-                background: '#ffffff', 
-                color: '#000', 
-                border: searchFocusStep === 0 ? '2px solid #2980b9' : '1px solid #777', 
-                borderRadius: '2px', 
-                marginBottom: "15px",
-                fontSize: "14px",
-                outline: "none"
-              }} 
-            />
-
-            <div style={{ display: "flex", gap: "10px" }}>
-              <button 
-                ref={searchBtnRef}
-                onClick={handleBillSearch} 
-                onFocus={() => setSearchFocusStep(1)}
-                style={{ 
-                  flex: 1, 
-                  padding: "10px", 
-                  backgroundColor: "#27ae60", 
-                  color: "white", 
-                  border: searchFocusStep === 1 ? '3px solid #111' : 'none', 
-                  cursor: "pointer", 
-                  borderRadius: '2px', 
-                  fontWeight: 'bold', 
-                  fontSize: "14px",
-                  outline: "none"
-                }}
-              >
-                Search
-              </button>
-              <button 
-                ref={exitBtnRef}
-                onClick={() => { setSearchMode(false); setSearchFocusStep(0); }} 
-                onFocus={() => setSearchFocusStep(2)}
-                style={{ 
-                  flex: 1, 
-                  padding: "10px", 
-                  backgroundColor: "#e74c3c", 
-                  color: "white", 
-                  border: searchFocusStep === 2 ? '3px solid #111' : 'none', 
-                  cursor: "pointer", 
-                  borderRadius: '2px', 
-                  fontWeight: 'bold', 
-                  fontSize: "14px",
-                  outline: "none"
-                }}
-              >
-                Exit
-              </button>
-            </div>
-          </div>
-        )}
-
-        <button onClick={() => setLang(lang === "si" ? "en" : "si")} style={{ padding: "15px", backgroundColor: "#9b59b6", color: "white", border: "none", cursor: "pointer", borderRadius: '4px' }}>
-          {lang === "si" ? "English" : "සිංහල"} [Ctrl+L]
+        <button
+          ref={exitBtnRef}
+          onClick={() => {
+            setSearchMode(false);
+            setSearchFocusStep(0);
+          }}
+          onFocus={() => setSearchFocusStep(2)}
+          style={{
+            flex: 1,
+            padding: "10px",
+            backgroundColor: "#e74c3c",
+            color: "white",
+            border: searchFocusStep === 2 ? "3px solid #111" : "none",
+            cursor: "pointer",
+            borderRadius: "2px",
+            fontWeight: "bold",
+            fontSize: "14px",
+            outline: "none",
+          }}
+        >
+          Exit
         </button>
-        
-        {/* කිසිම item එකක් නැතිව Next එබූ විට පෙන්වන ලස්සන Error Notification එක */}
+      </div>
+    </div>
+  )}
 
-{errorMsg && (
-  <div style={{
-    backgroundColor: "#ff4d4d",
+  <button
+    onClick={() => setLang(lang === "si" ? "en" : "si")}
+    style={{
+      padding: "15px",
+      backgroundColor: "#9b59b6",
+      color: "white",
+      border: "none",
+      cursor: "pointer",
+      borderRadius: "4px",
+    }}
+  >
+    {lang === "si" ? "English" : "සිංහල"} [Ctrl+L]
+  </button>
+
+  {/* කිසිම item එකක් නැතිව Next එබූ විට පෙන්වන ලස්සන Error Notification එක */}
+  {errorMsg && (
+    <div
+      style={{
+        backgroundColor: "#ff4d4d",
+        color: "white",
+        padding: "10px 15px",
+        borderRadius: "6px",
+        margin: "10px 0",
+        textAlign: "center",
+        fontWeight: "bold",
+        fontSize: "14px",
+        boxShadow: "0 4px 6px rgba(0,0,0,0.1)",
+        transition: "all 0.3s ease",
+      }}
+    >
+      {errorMsg}
+    </div>
+  )}
+
+  {!searchedBill && (
+    <button
+      onClick={handleNextBill}
+      style={{
+        padding: "15px",
+        backgroundColor: "orange",
+        color: "white",
+        border: "none",
+        cursor: "pointer",
+        borderRadius: "4px",
+      }}
+    >
+      NEXT [Ctrl+N]
+    </button>
+  )}
+
+  <button
+    onClick={clearBill}
+    style={{
+      padding: "15px",
+      backgroundColor: "#e74c3c",
+      color: "white",
+      border: "none",
+      cursor: "pointer",
+      borderRadius: "4px",
+    }}
+  >
+    Clear Bill [Ctrl+C]
+  </button>
+
+  {searchedBill && (
+    <button
+      onClick={handleRePrint}
+      style={{
+        padding: "15px",
+        backgroundColor: "#ebe718",
+        color: "#000",
+        border: "none",
+        cursor: "pointer",
+        borderRadius: "4px",
+        fontWeight: "bold",
+      }}
+    >
+      Re Print [Ctrl+D]
+    </button>
+  )}
+
+  {/* HOLD BILL බටන් එක */}
+  <button
+    onClick={handleHoldBill}
+    style={{
+      padding: "15px",
+      backgroundColor: "#3498db",
+      color: "white",
+      border: "none",
+      cursor: "pointer",
+      borderRadius: "4px",
+      fontWeight: "bold",
+      margin: "5px 0",
+    }}
+  >
+    HOLD BILL [Ctrl+H]⏸️
+  </button>
+
+  {/* හෝල්ඩ් කළ බිල්පත් ඇත්නම් පමණක් 'HELD BILLS' බොත්තම පෙන්වීම */}
+  {heldBills.length > 0 && (
+    <button
+      onClick={() => setShowHeldModal(true)}
+      style={{
+        padding: "15px",
+        backgroundColor: "#9b59b6",
+        color: "white",
+        border: "none",
+        cursor: "pointer",
+        borderRadius: "4px",
+        fontWeight: "bold",
+        margin: "5px 0",
+      }}
+    >
+      HELD BILLS [Ctrl+U] ({heldBills.length}) 📂
+    </button>
+  )}
+
+ {/* ITEM RETURN බටන් එක */}
+<button
+  type="button"
+  onClick={() => setIsReturnModalOpen((prev) => !prev)}
+  style={{
+    padding: "15px",
+    backgroundColor: "#e67e22",
     color: "white",
-    padding: "10px 15px",
-    borderRadius: "6px",
-    margin: "10px 0",
-    textAlign: "center",
+    border: "none",
+    cursor: "pointer",
+    borderRadius: "4px",
     fontWeight: "bold",
-    fontSize: "14px",
-    boxShadow: "0 4px 6px rgba(0,0,0,0.1)",
-    transition: "all 0.3s ease"
-  }}>
-    {errorMsg}
-  </div>
-)}
-
-{!searchedBill && (
-  <button 
-    onClick={handleNextBill} 
-    style={{ 
-      padding: "15px", 
-      backgroundColor: "orange", 
-      color: "white", 
-      border: "none", 
-      cursor: "pointer", 
-      borderRadius: '4px' 
-    }}
-  >
-    NEXT [Ctrl+N]
-  </button>
-)}
-
-        <button onClick={clearBill} style={{ padding: "15px", backgroundColor: "#e74c3c", color: "white", border: "none", cursor: "pointer", borderRadius: '4px' }}>
-          Clear Bill [Ctrl+C]
-        </button>
-
-
-        {searchedBill && (
-  <button 
-    onClick={handleRePrint} 
-    style={{ 
-      padding: "15px", 
-      backgroundColor: "#ebe718", 
-      color: "#000", 
-      border: "none", 
-      cursor: "pointer", 
-      borderRadius: '4px',
-      fontWeight: 'bold'
-    }}
-  >
-    Re Print [Ctrl+D]
-  </button>
-)}
-
-{/* HOLD BILL බටන් එක */}
-<button 
-  onClick={handleHoldBill} 
-  style={{ 
-    padding: "15px", 
-    backgroundColor: "#3498db", 
-    color: "white", 
-    border: "none", 
-    cursor: "pointer", 
-    borderRadius: '4px',
-    fontWeight: 'bold',
-    margin: '5px 0'
+    margin: "5px 0",
   }}
 >
-  HOLD BILL [Ctrl+H]⏸️
+  Item Return [Ctrl+I] ↩️
 </button>
-{/* හෝල්ඩ් කළ බිල්පත් ඇත්නම් පමණක් 'HELD BILLS' බොත්තම පෙන්වීම */}
-{heldBills.length > 0 && (
-  <button 
-    onClick={() => setShowHeldModal(true)} 
-    style={{ 
-      padding: "15px", 
-      backgroundColor: "#9b59b6", 
-      color: "white", 
-      border: "none", 
-      cursor: "pointer", 
-      borderRadius: '4px',
-      fontWeight: 'bold',
-      margin: '5px 0'
-    }}
-  >
-    HELD BILLS [Ctrl+U] ({heldBills.length}) 📂
-  </button>
-)}
 
-      </div>
+  {/* Item Return Modal */}
+  <ItemReturnModal
+    isOpen={isReturnModalOpen}
+    onClose={() => setIsReturnModalOpen(false)}
+    cashier={cashier}
+  />
+</div>
     </div>
 
 {/* ගෙවීම් කිරීමේ මොඩල් කවුළුව (Payment Modal) */}

@@ -1,5 +1,18 @@
 // src/fifoProfit.js
 
+function getLocalDateString(dateObj = new Date()) {
+  const year = dateObj.getFullYear();
+  const month = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const day = String(dateObj.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getItemCode(item) {
+  return String(
+    item?.barcode ?? item?.upc_code ?? item?.upc ?? item?.id ?? ""
+  ).trim();
+}
+
 function getSortTimestamp(record, dateFields = []) {
   for (const field of dateFields) {
     const val = record?.[field];
@@ -26,9 +39,10 @@ function getSortTimestamp(record, dateFields = []) {
 
 /**
  * purchasesList සහ salesList මත පදනම්ව FIFO Profit ගණනය කරයි.
+ * Bill item එකක `returnedQty` තිබේ නම් `effectiveQty = originalQty - returnedQty` ලෙස ගණනය කරයි.
  *
- * @param {Array} purchasesList - Firestore `purchases` docs ({ barcode, price/cost, qty, invoiceDate, createdAt, invoiceNo })
- * @param {Array} salesList - Sales/Bills docs ({ date/createdAt, items: [{ barcode, qty, price/sellingPrice }] })
+ * @param {Array} purchasesList - Firestore `purchases` docs ({ barcode/upc_code/upc, price/cost, qty, invoiceDate, createdAt, invoiceNo })
+ * @param {Array} salesList - Sales/Bills docs ({ date/createdAt, items: [{ barcode/upc_code/upc, qty, returnedQty, price/sellingPrice/ourPrice }] })
  * @param {Object} fallbackCostMap - { [barcode]: number } (purchase record නොමැති අවස්ථාවලට)
  * @returns {{
  *   totalProfit: number,
@@ -42,7 +56,7 @@ export function calculateFifoProfit(
   salesList = [],
   fallbackCostMap = {}
 ) {
-  // 1. Barcode අනුව Purchase Batches සකස් කිරීම (පරණම එක මුලින් එන සේ)
+  // 1. Barcode / UPC අනුව Purchase Batches සකස් කිරීම (පරණම එක මුලින් එන සේ)
   const batchesByBarcode = {};
 
   const sortedPurchases = [...purchasesList].sort((a, b) => {
@@ -56,7 +70,7 @@ export function calculateFifoProfit(
   });
 
   for (const p of sortedPurchases) {
-    const code = String(p?.barcode || p?.upc_code || "").trim();
+    const code = getItemCode(p);
     const qty = Number(p?.qty) || 0;
     const unitCost = Number(p?.price ?? p?.cost) || 0;
 
@@ -81,7 +95,7 @@ export function calculateFifoProfit(
     return timeA - timeB;
   });
 
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = getLocalDateString();
   let totalProfit = 0;
   let todayProfit = 0;
   const monthlyProfitMap = {};
@@ -92,19 +106,28 @@ export function calculateFifoProfit(
       sale?.date ||
       sale?.saleDate ||
       (typeof sale?.createdAt?.toDate === "function"
-        ? sale.createdAt.toDate().toISOString().split("T")[0]
+        ? getLocalDateString(sale.createdAt.toDate())
         : "");
-    const saleDateStr = String(rawDate).slice(0, 10);
+    const saleDateStr = String(rawDate).slice(0, 10) || todayStr;
     const monthKey = saleDateStr.slice(0, 7); // "YYYY-MM"
 
     // sale එකේ items array එකක් තිබේ නම් ඒක ගන්න; නැතිනම් sale record එකම single item ලෙස සලකන්න
     const lineItems = Array.isArray(sale?.items) ? sale.items : [sale];
 
     for (const item of lineItems) {
-      const code = String(item?.barcode || item?.upc_code || "").trim();
-      let neededQty = Number(item?.qty ?? item?.quantity) || 0;
+      const code = getItemCode(item);
+      const originalQty = Number(item?.qty ?? item?.quantity) || 0;
+      const returnedQty = Math.max(
+        0,
+        Math.min(originalQty, Number(item?.returnedQty ?? 0) || 0)
+      );
+      const effectiveQty = Math.max(0, originalQty - returnedQty);
+
+      let neededQty = effectiveQty;
       const sellingPrice =
-        Number(item?.sellingPrice ?? item?.price ?? item?.unitPrice) || 0;
+        Number(
+          item?.sellingPrice ?? item?.ourPrice ?? item?.price ?? item?.unitPrice
+        ) || 0;
 
       if (!code || neededQty <= 0) continue;
 
@@ -136,8 +159,8 @@ export function calculateFifoProfit(
         itemProfit += extraRevenue - extraCost;
       }
 
-      const soldQty = (Number(item?.qty ?? item?.quantity) || 0) - neededQty;
-      const totalRevenue = soldQty * sellingPrice;
+      const netSoldQty = effectiveQty - neededQty;
+      const totalRevenue = netSoldQty * sellingPrice;
 
       totalProfit += itemProfit;
 
@@ -152,7 +175,9 @@ export function calculateFifoProfit(
       itemBreakdown.push({
         saleDate: saleDateStr,
         barcode: code,
-        soldQty,
+        originalQty,
+        returnedQty,
+        soldQty: netSoldQty,
         sellingPrice,
         costTotal: itemCostTotal,
         revenueTotal: totalRevenue,
