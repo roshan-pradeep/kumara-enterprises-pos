@@ -957,7 +957,7 @@ const persistBillAndCredit = useCallback(
         const currentYear = new Date().getFullYear().toString();
         const formattedDate = new Date().toISOString().split("T")[0];
 
-        const earnedPoints = Math.floor(finalBillTotal / 100);
+        const earnedPoints = Math.floor(finalBillTotal / 1000);
         const pointsRedeemedCount =
           parseInt(redeemPointsInput) ||
           (redeemedDiscount > 0 ? redeemedDiscount : 0);
@@ -1750,64 +1750,100 @@ useEffect(() => {
            </div>
            )}
 
+{/* නියම බිල්පත පෙන්වන කොටස (className="receipt-box" මඟින් ප්‍රින්ට් වීමට පමණක් වෙන් කර ඇත) */}
+<div className="receipt-box" style={{ padding: "20px", border: "1px solid #000", background: isDarkMode ? '#1e1e1e' : '#d4d3d3', color: isDarkMode ? '#fff' : '#000', boxShadow: "0 4px 8px rgba(0,0,0,0.1)" }}>
+  
+  {/* බිල්පතේ උඩම කොටස: Logo, කඩේ නම, ලිපිනය සහ දුරකථන අංකය */}
+  <div style={{ textAlign: "center", borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "8px" }}>
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "center",
+        alignItems: "center",
+        marginBottom: "-4px",
+      }}
+    >
+      <img
+        src="/logo.png"
+        alt="Shop Logo"
+        onError={(e) => {
+          e.currentTarget.parentElement.style.display = "none";
+        }}
+        style={{
+          maxWidth: "240px",
+          maxHeight: "130px",
+          width: "auto",
+          height: "auto",
+          display: "block",
+          objectFit: "contain",
+          filter: isDarkMode ? "none" : "grayscale(100%) contrast(125%)",
+        }}
+      />
+    </div>
 
-       {/* නියම බිල්පත පෙන්වන කොටස (className="receipt-box" මඟින් ප්‍රින්ට් වීමට පමණක් වෙන් කර ඇත) */}
-        <div className="receipt-box" style={{ padding: "20px", border: "1px solid #000", background: isDarkMode ? '#1e1e1e' : '#d4d3d3', color: isDarkMode ? '#fff' : '#000', boxShadow: "0 4px 8px rgba(0,0,0,0.1)" }}>
-          
-          {/* බිල්පතේ උඩම කොටස: Logo, කඩේ නම, ලිපිනය සහ දුරකථන අංකය */}
-          <div style={{ textAlign: "center", borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "8px" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "center",
-                alignItems: "center",
-                marginBottom: "-4px",
-              }}
-            >
-              <img
-                src="/logo.png"
-                alt="Shop Logo"
-                onError={(e) => {
-                  e.currentTarget.parentElement.style.display = "none";
-                }}
-                style={{
-                  maxWidth: "240px",
-                  maxHeight: "130px",
-                  width: "auto",
-                  height: "auto",
-                  display: "block",
-                  objectFit: "contain",
-                  filter: isDarkMode ? "none" : "grayscale(100%) contrast(125%)",
-                }}
-              />
-            </div>
-
-            <h2 style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "30px", lineHeight: "1.1", whiteSpace: "nowrap", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
-  {lang === "si" ? "චින්තක මෝටර්ස්" : "Chinthaka Motors"}
+    <h2 style={{ fontFamily: "'Noto Sans Sinhala', sans-serif", fontSize: "30px", lineHeight: "1.2", whiteSpace: "nowrap", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
+  {lang === "si"
+    ? "\u0da0\u0dd2\u0db1\u0dca\u0dad\u0d9a \u0db8\u0ddd\u0da7\u0dbb\u0dca\u0dc3\u0dca"
+    : "Chinthaka Motors"}
 </h2>
-            <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "16px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.35", margin: "0" }}>
-              {lang === "si" ? "මිරිස්වත්ත.බෙන්තොට" : "Miriswatta,Bentota."}<br/>
-              
-              034-2271099<br/>
-              <b>{lang === "si" ? "ඔබේ විශ්වාසය අපේ වගකීමයි" : "Your trust is our responsibility."}</b>
-              
-            </p>
+    <p style={{ fontFamily: "'Noto Sans Sinhala', sans-serif", fontSize: "16px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
+      {lang === "si" ? "මිරිස්වත්ත, බෙන්තොට" : "Miriswatta, Bentota."}<br />
+      034-2271099<br />
+      <b>{lang === "si" ? "ඔබේ විශ්වාසය අපේ වගකීමයි" : "Your trust is our responsibility."}</b>
+    </p>
+  </div>
+
+{/* බිල්පත් අංකය, අයකැමි, දිනය සහ Loyalty Phone පෙන්වන කොටස */}
+<div style={{ margin: "10px 0", borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "10px", fontSize: "15px" }}>
+  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px", marginBottom: "5px" }}>
+    <span style={{ display: "inline-flex", alignItems: "baseline", gap: "4px", whiteSpace: "nowrap" }}>
+      <span>{lang === "si" ? "බිල්පත් අංකය:" : "Bill No:"}</span>
+      <b style={{ color: isDarkMode ? '#ffb300' : '#000' }}>{billNo}</b>
+    </span>
+
+    <span style={{ display: "inline-flex", alignItems: "baseline", gap: "4px", whiteSpace: "nowrap" }}>
+      <span>{lang === "si" ? "අයකැමි :" : "Cashier :"}</span>
+      <b style={{ color: '#27ae60' }}>{cashier}</b>
+    </span>
+  </div>
+
+  {(() => {
+    const safeLoyaltyPhone = typeof loyaltyPhone !== "undefined" ? loyaltyPhone : "";
+    const phoneToDisplay =
+      safeLoyaltyPhone ||
+      (typeof phone !== "undefined" ? phone : "") ||
+      searchedBillData?.loyaltyPhone ||
+      searchedBillData?.phone ||
+      "";
+
+    return (
+      <>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px", marginBottom: phoneToDisplay ? "5px" : "0px" }}>
+          <span>
+            {lang === "si" ? "දිනය :" : "Date :"}{" "}
+            {searchedBillData?.date ? `${searchedBillData.date} ${searchedBillData.time || ''}` : `${date} ${time}`}
+          </span>
+          <span style={{ fontWeight: "bold", color: paymentMethod === 'Card' ? '#3498db' : '#27ae60', whiteSpace: "nowrap" }}>
+            {paymentMethod}
+          </span>
+        </div>
+
+        {phoneToDisplay && (
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+            <span>
+              {lang === "si" ? "පාරිභෝගික අංකය:" : "Loyalty Phone:"}{" "}
+              <b>{phoneToDisplay}</b>
+            </span>
           </div>
+        )}
+      </>
+    );
+  })()}
+</div>
 
 
-          {/* බිල්පත් අංකය, අයකැමි සහ දිනය පෙන්වන කොටස (මෙතැනින් කාඩ් විස්තර ඉවත් කරන ලදී) */}
-          <div style={{ margin: "10px 0", borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "10px", fontSize: "15px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px" }}>
-              <span>{lang === "si" ? "බිල්පත් අංකය:" : "Bill No:"} <b style={{ color: isDarkMode ? '#ffb300' : '#000' }}>{billNo}</b></span>
-              <span>{lang === "si" ? "අයකැමි :" : "Cashier :"} <b style={{ color: '#27ae60' }}>{cashier}</b></span>
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>{lang === "si" ? "දිනය :" : "Date :"} {searchedBillData?.date ? `${searchedBillData.date} ${searchedBillData.time || ''}` : `${date} ${time}`}</span>
-              <span style={{ fontWeight: "bold", color: paymentMethod === 'Card' ? '#3498db' : '#27ae60' }}>
-                {paymentMethod}
-              </span>
-            </div>
-          </div>
+
+
         
          {/* බිල් අයිටම් එකතු කරන සහ පෙන්වන මේසය (Table) */}
 <table style={{ width: "100%", borderCollapse: "collapse" }}>
@@ -1965,19 +2001,13 @@ useEffect(() => {
               
             )}
 
-{/* බිල්පතේ යඩම කොටස */}
-<div style={{ textAlign: "center", borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "10px" }}>
-  <h2 style={{ fontFamily: "'Poppins', sans-serif", fontWeight: "bold", fontSize: "20px", color: isDarkMode ? '#fff' : '#000', margin: "0 0 5px 0" }}>
-    {lang === "si" ? "ස්තුතියි.නැවත එන්න" : "Thank You.Come Again."}
-  </h2>
-  <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "10px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
-    POS SYSTEM by @ Layer.lk 0768930288.
-  </p>
+{/* බිල්පතේ යටම කොටස */}
+<div style={{ borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "10px" }}>
 
   {/* 🌟 Points විස්තර සහ අවුරුද්දේ දෙසැම්බර් 31 කල් ඉකුත් වන දිනය ලෙස දැක්වීම */}
   {phone && phone.trim().length > 0 && (
     <div style={{ marginTop: "10px", borderTop: `1px dashed ${isDarkMode ? '#555' : '#000'}`, paddingTop: "8px", fontSize: "12px", textAlign: "left" }}>
-      <div><strong>Points Of This Bill:</strong> +{typeof pointsEarned !== 'undefined' ? pointsEarned : Math.floor(total / 100)}</div>
+      <div><strong>Points Of This Bill:</strong> +{typeof pointsEarned !== 'undefined' ? pointsEarned : Math.floor(total / 1000)}</div>
       <div><strong>Your Total Point:</strong> {Number(typeof customerTotalPoints !== 'undefined' ? customerTotalPoints : (customerPoints || 0)) + Number(typeof pointsEarned !== 'undefined' ? pointsEarned : Math.floor(total / 100))}</div>
       <div style={{ fontSize: "11px", color: isDarkMode ? '#aaa' : '#555' }}>
         <strong>(Your Total Point Expire:</strong> {new Date().getFullYear()}/12/31<strong>)</strong>
@@ -2031,11 +2061,24 @@ useEffect(() => {
     </div>
   )}
 
+  {/* 🙏 ස්තූතියි සහ POS Footer කොටස (හැමදේටම යටින්) */}
+  <div style={{ textAlign: "center", marginTop: "10px", paddingTop: "8px", borderTop: `1px dashed ${isDarkMode ? '#555' : '#000'}` }}>
+    <h2 style={{ fontFamily: "'Poppins', sans-serif", fontWeight: "bold", fontSize: "20px", color: isDarkMode ? '#fff' : '#000', margin: "0 0 5px 0" }}>
+      {lang === "si" ? "ස්තුතියි.නැවත එන්න" : "Thank You.Come Again."}
+    </h2>
+    <p style={{ fontFamily: "'Iskoola Pota', sans-serif", fontSize: "10px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
+      POS SYSTEM by @ Layer.lk 0768930288.
+    </p>
+  </div>
+
 </div>
           </div>
         </div>
       </div>
 
+
+
+      
       {/* දකුණු පැත්තේ ක්‍රියාකාරී බොත්තම් (Action Buttons) */}
 <div style={{ display: "flex", flexDirection: "column", gap: "10px", height: "fit-content", width: "220px" }}>
   {/* බිල්පත් සෙවීමට ඇති බොත්තම */}

@@ -1,10 +1,10 @@
 /* ==========================================
-   0. Google Fonts වලින් සිංහල Unicode Font එක Import කිරීම
+0. Google Fonts වලින් සිංහල Unicode Font එක Import කිරීම
    ========================================== */
 @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@400;500;600;700&display=swap');
 
 /* ==========================================
-   1. මූලික CSS Variables (Light Theme වර්ණ සහ සැකසුම්)
+1. මූලික CSS Variables (Light Theme වර්ණ සහ සැකසුම්)
    ========================================== */
 :root {
   --text: #6b6375;             /* සාමාන්‍ය අකුරු වල පාට (Text color) */
@@ -16,17 +16,17 @@
   --accent-bg: rgba(150, 30, 241, 0.1);       /* Accent පාටින් සැහැල්ලු පසුබිමක් */
   --accent-border: rgba(170, 59, 255, 0.5);   /* Accent පාට බෝඩරයක් */
   --social-bg: rgba(244, 243, 236, 0.5);      /* සමාජ මාධ්‍ය හෝ අයිකන් පසුබිම් පාට */
-  --shadow: rgba(189, 38, 38, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px; /* මෘදු සෙවනැල්ලක් (Box Shadow) සඳහා */
+  --shadow: rgba(189, 38, 38, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
 
-  /* අකුරු වර්ග සහ ෆොන්ට් මෝස්තර (සිංහල අකුරු සඳහා Noto Sans Sinhala එකතු කර ඇත) */
-  --sans: 'Noto Sans Sinhala', system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: 'Noto Sans Sinhala', system-ui, 'Segoe UI', Roboto, sans-serif;
+  --sans: 'Noto Sans Sinhala', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --heading: 'Noto Sans Sinhala', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
 
-  /* මුල් පිටුවේ අකුරු ප්‍රමාණය, පේළි අතර පරතරය සහ අක්ෂර වින්‍යාස සැකසුම් */
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;     /* ලයිට් සහ ඩාර්ක් මෝඩ් දෙකටම සහය දැක්වීම */
+  font-family: var(--sans);
+  font-size: 18px;
+  line-height: 1.45;
+  letter-spacing: normal;
+  color-scheme: light dark;
   color: var(--text);
   background: var(--bg);
   font-synthesis: none;
@@ -36,55 +36,63 @@
 }
 
 /* ==========================================
-   2. ඩාර්ක් මෝඩ් (Dark Theme) සඳහා වර්ණ වෙනස්වීම්
+2. ඩාර්ක් මෝඩ් (Dark Theme) සඳහා වර්ණ වෙනස්වීම්
    ========================================== */
 @media (prefers-color-scheme: dark) {
   :root {
-    --text: #141516;           /* ඩාර්ක් මෝඩ් එකේ සාමාන්‍ය අකුරු පාට */
-    --text-h: #f3f5f5;         /* ඩාර්ක් මෝඩ් එකේ මාතෘකා වල පාට */
-    --bg: #eeeff3;             /* ඩාර්ක් මෝඩ් එකේ ප්‍රධාන පසුබිම් පාට */
-    --border: #2e303a;         /* ඩාර්ක් මෝඩ් එකේ බෝඩර් පාට */
-    --code-bg: #1f2028;        /* ඩාර්ක් මෝඩ් එකේ කෝඩ් පසුබිම */
-    --accent: #c084fc;         /* ඩාර්ක් මෝඩ් එකේ Accent පාට */
-    --accent-bg: rgba(192, 132, 252, 0.15);     /* ඩාර්ක් මෝඩ් Accent පසුබිම */
-    --accent-border: rgba(192, 132, 252, 0.5); /* ඩාර්ක් මෝඩ් Accent බෝඩරය */
-    --social-bg: rgba(47, 48, 58, 0.5);         /* ඩාර්ක් මෝඩ් සමාජ පසුබිම් පාට */
-    --shadow: rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px; /* ඩාර්ක් සෙවනැල්ල */
+    --text: #e5e7eb;
+    --text-h: #f9fafb;
+    --bg: #111318;
+    --border: #2e303a;
+    --code-bg: #1f2028;
+    --accent: #c084fc;
+    --accent-bg: rgba(192, 132, 252, 0.15);
+    --accent-border: rgba(192, 132, 252, 0.5);
+    --social-bg: rgba(47, 48, 58, 0.5);
+    --shadow: rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
   }
 }
 
 /* ==========================================
-   3. මූලික HTML මූලද්‍රව්‍ය (Base Elements) සැකසුම්
+3. මූලික HTML මූලද්‍රව්‍ය (Base Elements) සැකසුම්
    ========================================== */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
 body {
-  margin: 0px;   /* බ්‍රව්සරයේ සාමාන්‍ය මාර්ජින් ඉවත් කිරීම */
-  padding: 0px;  /* පැඩිං ඉවත් කිරීම */
-  box-sizing: border-box; /* ප්‍රමාණයන් ගණනය කිරීමේ ක්‍රමය */
+  margin: 0;
+  padding: 0;
+  font-family: var(--sans);
+  letter-spacing: normal;
 }
 
 #root {
-  width: 100%;          /* මුළු පළලම ලබා දීම */
-  min-height: 100vh;    /* අවම උස තිරයේ උස මෙන් 100ක් කිරීම */
-  display: block;       /* බ්ලොක් මූලද්‍රව්‍යයක් ලෙස පෙන්වීම */
+  width: 100%;
+  min-height: 100vh;
+  display: block;
 }
 
 h1, h2 {
-  font-family: var(--heading); /* මාතෘකා සඳහා නියම කළ ෆොන්ට් එක යෙදීම */
-  font-weight: 600;            /* අකුරුවල මහත (Font weight) මධ්‍ය මට්ටමේ තැබීම */
-  color: var(--text-h);        /* මාතෘකා වලට අදාළ අකුරු පාට ලබා දීම */
+  font-family: var(--heading);
+  font-weight: 600;
+  color: var(--text-h);
+  letter-spacing: normal;
 }
 
 p {
-  margin: 0; /* ඡේද (Paragraphs) වල තිබෙන සාමාන්‍ය මාර්ජින් ඉවත් කිරීම */
+  margin: 0;
+  font-family: var(--sans);
+  letter-spacing: normal;
 }
 
 code {
-  font-family: var(--mono);     /* කෝඩ් සඳහා Monospace ෆොන්ට් එක පාවිච්චි කිරීම */
-  display: inline-flex;         /* ඉන්ලයින් ෆ්ලෙක්ස් ආකාරයට සැකසීම */
-  border-radius: 4px;           /* කෙළවරවල් මදක් වටකුරු කිරීම */
-  color: var(--text-h);         /* කෝඩ් අකුරු වල පාට */
-  font-size: 15px;              /* කෝඩ් අකුරු ප්‍රමාණය */
-  line-height: 135%;            /* පේළි අතර පරතරය */
-  padding: 4px 8px;             /* ඇතුළත ඉඩ (Padding) ලබා දීම */
-  background: var(--code-bg);   /* කෝඩ් එක පිටුපස ඇති පසුබිම් පාට */
+  font-family: var(--mono);
+  display: inline-flex;
+  border-radius: 4px;
+  color: var(--text-h);
+  font-size: 15px;
+  line-height: 1.35;
+  padding: 4px 8px;
+  background: var(--code-bg);
 }

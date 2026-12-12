@@ -92,13 +92,16 @@ function AddProduct() {
         });
 
         await showRoundAlert({
-          icon: "success",
-          title: lang === "si" ? "සාර්ථකයි" : "Success",
-          text:
-            lang === "si"
-              ? "භාණ්ඩය සාර්ථකව සොයා ගන්නා ලදී!"
-              : "Product found successfully!",
-        });
+  icon: "success",
+  title:
+    lang === "si"
+      ? "\u0dc3\u0dcf\u0dbb\u0dca\u0dad\u0d9a\u0dba\u0dd2"
+      : "Success",
+  text:
+    lang === "si"
+      ? "\u0db7\u0dcf\u0dab\u0dca\u0da9\u0dba \u0dc3\u0dcf\u0dbb\u0dca\u0dad\u0d9a\u0dc0 \u0dc3\u0ddc\u0dba\u0dcf \u0d9c\u0db1\u0dca\u0db1\u0dcf \u0dbd\u0daf\u0dd3!"
+      : "Product found successfully!",
+});
       } else {
         await showRoundAlert({
           icon: "warning",
