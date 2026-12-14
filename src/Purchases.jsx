@@ -690,7 +690,7 @@ export default function Purchases() {
                 color: "#000",
               }}
             >
-              Tharindu Stores
+              Chinthaka Motors
             </h2>
 
             <form onSubmit={handleSave}>

@@ -308,7 +308,7 @@ function AddProduct() {
       barcode: "Barcode අංකය",
       nameSi: "භාණ්ඩයේ නම (සිංහල)",
       nameEn: "භාණ්ඩයේ නම (English)",
-      keywords: "සෙවුම් වචන / Singlish Keywords (උදා: parippu, dhal)",
+      keywords: "සෙවුම් වචන / Singlish Keywords (උදා: oil, brekoil)",
       mktPrice: "සඳහන් මිල",
       ourPrice: "අපේ මිල",
       bulkPrice: "තොග මිල",
@@ -332,7 +332,7 @@ function AddProduct() {
       barcode: "Barcode Number",
       nameSi: "Item Name (Sinhala)",
       nameEn: "Item Name (English)",
-      keywords: "Search Keywords / Singlish (e.g., parippu, dhal)",
+      keywords: "Search Keywords / Singlish (e.g., oil, break oil)",
       mktPrice: "Market Price",
       ourPrice: "Our Price",
       bulkPrice: "Bulk Price",
@@ -415,7 +415,7 @@ function AddProduct() {
                 name="item_name_si"
                 value={product.item_name_si}
                 onChange={handleInputChange}
-                placeholder="සිංහලෙන් නම (උදා: පරිප්පු)..."
+                placeholder="සිංහලෙන් නම (උදා: බ්‍රෙක් ඔයිල්)..."
               />
             </div>
 
@@ -429,7 +429,7 @@ function AddProduct() {
                 name="item_name_en"
                 value={product.item_name_en}
                 onChange={handleInputChange}
-                placeholder="English name (e.g., Dhal)..."
+                placeholder="English name (e.g., Break Oil)..."
               />
             </div>
 
@@ -441,7 +441,7 @@ function AddProduct() {
                 name="keywords"
                 value={product.keywords}
                 onChange={handleInputChange}
-                placeholder="parippu, dhal, pari pu..."
+                placeholder="oil, thel, brekoil..."
               />
             </div>
 

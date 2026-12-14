@@ -952,8 +952,7 @@ const persistBillAndCredit = useCallback(
         ),
         600
       );
-
-      if (customerPhone) {
+if (customerPhone) {
         const currentYear = new Date().getFullYear().toString();
         const formattedDate = new Date().toISOString().split("T")[0];
 
@@ -970,7 +969,7 @@ const persistBillAndCredit = useCallback(
         } catch (_) {}
 
         const customerRef = doc(db, "customers", customerPhone);
-        const customerSnap = await withTimeout(getDoc(customerRef), 500);
+        const customerSnap = await withTimeout(getDoc(customerRef), 1500);
 
         let basePoints = 0;
         let lastActiveYear = currentYear;
@@ -984,7 +983,6 @@ const persistBillAndCredit = useCallback(
           lastActiveYear = data.last_year || currentYear;
           basePoints = Number(data.total_points || 0);
         } else if (pointsMap[customerPhone] !== undefined) {
-          // 🌟 Offline fallback: කලින් cache වුණු customer points ගැනීම
           const cached = pointsMap[customerPhone];
           if (typeof cached === "object" && cached !== null) {
             customerExists = true;
@@ -1004,7 +1002,7 @@ const persistBillAndCredit = useCallback(
         updatedPoints = updatedPoints - pointsRedeemedCount + earnedPoints;
         if (updatedPoints < 0) updatedPoints = 0;
 
-        // Local cache එක වහාම update කිරීම (offline/online දෙකටම)
+        // Local cache එක වහාම update කිරීම
         try {
           pointsMap[customerPhone] = {
             name: customerName,
@@ -1018,28 +1016,27 @@ const persistBillAndCredit = useCallback(
           );
         } catch (_) {}
 
-        const customerPayload = customerExists
-          ? {
-              name: customerName,
-              total_points: Number(updatedPoints),
-              last_year: currentYear,
-              updated_at: formattedDate,
-            }
-          : {
-              phone: customerPhone,
-              name: "Valued Customer",
-              total_points: Number(updatedPoints),
-              last_year: currentYear,
-              created_at: formattedDate,
-            };
+        // Receipt එකේ print වෙන්න කලින් UI state එකත් update කරන්න
+        setCustomerPoints(Math.max(0, basePoints - pointsRedeemedCount));
+        if (typeof setPointsEarned === "function") {
+          setPointsEarned(earnedPoints);
+        }
 
-        // Background/fast sync (print එක delay නොකර)
-        const syncPromise = customerExists
-          ? updateDoc(customerRef, customerPayload)
-          : setDoc(customerRef, customerPayload);
-        withTimeout(syncPromise, 500);
+        const customerPayload = {
+          phone: customerPhone,
+          name: customerName,
+          total_points: Number(updatedPoints),
+          last_year: currentYear,
+          updated_at: formattedDate,
+          ...(customerExists ? {} : { created_at: formattedDate }),
+        };
 
-        withTimeout(
+        await withTimeout(
+          setDoc(customerRef, customerPayload, { merge: true }),
+          1500
+        );
+
+        await withTimeout(
           addDoc(collection(db, "sales"), {
             bill_no: billNo,
             customer_phone: customerPhone,
@@ -1052,9 +1049,10 @@ const persistBillAndCredit = useCallback(
             created_at: formattedDate,
             timestamp: new Date(),
           }),
-          500
+          1500
         );
       }
+
 
       // 🌟 Receipt state render වූ පසු print කරන්න (cart / phone reset වීමට කලින්)
       if (shouldPrint) {
@@ -1803,7 +1801,7 @@ useEffect(() => {
 
     <span style={{ display: "inline-flex", alignItems: "baseline", gap: "4px", whiteSpace: "nowrap" }}>
       <span>{lang === "si" ? "අයකැමි :" : "Cashier :"}</span>
-      <b style={{ color: '#27ae60' }}>{cashier}</b>
+      <b style={{ color: '#080808fb' }}>{cashier}</b>
     </span>
   </div>
 
@@ -1823,7 +1821,7 @@ useEffect(() => {
             {lang === "si" ? "දිනය :" : "Date :"}{" "}
             {searchedBillData?.date ? `${searchedBillData.date} ${searchedBillData.time || ''}` : `${date} ${time}`}
           </span>
-          <span style={{ fontWeight: "bold", color: paymentMethod === 'Card' ? '#3498db' : '#27ae60', whiteSpace: "nowrap" }}>
+          <span style={{ fontWeight: "bold", color: paymentMethod === 'Card' ? '#3498db' : '#101111f1', whiteSpace: "nowrap" }}>
             {paymentMethod}
           </span>
         </div>
@@ -1968,9 +1966,9 @@ useEffect(() => {
 
             {/* පාරිභෝගිකයාට ඉතිරි වූ මුළු ලාභය පෙන්වීම */}
 {totalSavings > 0 && (
-  <div style={{ margin: "15px 0", padding: "10px", border: `2px solid ${isDarkMode ? '#555' : '#000'}`, textAlign: "center", fontSize: "20px", background: isDarkMode ? '#2c2c2c' : '#fff' }}>
+  <div style={{ margin: "15px 0", padding: "10px", border: `2px solid ${isDarkMode ? '#050505f6' : '#000'}`, textAlign: "center", fontSize: "20px", background: isDarkMode ? '#0e0d0d' : '#fff' }}>
     {lang === "si" ? `ඔබට ලැබුණු ලාභය රුපියල්` : `Your Total Savings: Rs.`}
-    <div style={{ fontWeight: "bold", fontSize: "22px", color: '#4caf50' }}>{totalSavings.toFixed(2)}</div>
+    <div style={{ fontWeight: "bold", fontSize: "22px", color: '#070707e8' }}>{totalSavings.toFixed(2)}</div>
   </div>
 )}
 
@@ -2002,14 +2000,14 @@ useEffect(() => {
             )}
 
 {/* බිල්පතේ යටම කොටස */}
-<div style={{ borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "10px" }}>
+<div style={{ borderBottom: `1px solid ${isDarkMode ? '#131212' : '#000'}`, paddingBottom: "10px" }}>
 
   {/* 🌟 Points විස්තර සහ අවුරුද්දේ දෙසැම්බර් 31 කල් ඉකුත් වන දිනය ලෙස දැක්වීම */}
   {phone && phone.trim().length > 0 && (
     <div style={{ marginTop: "10px", borderTop: `1px dashed ${isDarkMode ? '#555' : '#000'}`, paddingTop: "8px", fontSize: "12px", textAlign: "left" }}>
       <div><strong>Points Of This Bill:</strong> +{typeof pointsEarned !== 'undefined' ? pointsEarned : Math.floor(total / 1000)}</div>
       <div><strong>Your Total Point:</strong> {Number(typeof customerTotalPoints !== 'undefined' ? customerTotalPoints : (customerPoints || 0)) + Number(typeof pointsEarned !== 'undefined' ? pointsEarned : Math.floor(total / 100))}</div>
-      <div style={{ fontSize: "11px", color: isDarkMode ? '#aaa' : '#555' }}>
+      <div style={{ fontSize: "11px", color: isDarkMode ? '#aaa' : '#0e0d0d' }}>
         <strong>(Your Total Point Expire:</strong> {new Date().getFullYear()}/12/31<strong>)</strong>
       </div>
     </div>
@@ -2594,7 +2592,7 @@ useEffect(() => {
           flex: 1, 
           padding: "10px", 
           textAlign: "center", 
-          background: paymentMethod === 'Cash' ? '#27ae60' : '#555', 
+          background: paymentMethod === 'Cash' ? '#0ceb61ef' : '#555', 
           color: "white", 
           borderRadius: '4px', 
           fontWeight: 'bold', 
