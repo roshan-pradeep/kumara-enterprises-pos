@@ -14,6 +14,8 @@ import { showRoundAlert, showRoundConfirm } from "./alerts";
 
 import "./AddProduct.css";
 
+const SHOW_MRP_AND_SAVINGS = false;
+
 function AddProduct() {
   // භාෂාව සඳහා State එක (සිංහල / English)
   const [lang, setLang] = useState("si");
@@ -92,16 +94,16 @@ function AddProduct() {
         });
 
         await showRoundAlert({
-  icon: "success",
-  title:
-    lang === "si"
-      ? "\u0dc3\u0dcf\u0dbb\u0dca\u0dad\u0d9a\u0dba\u0dd2"
-      : "Success",
-  text:
-    lang === "si"
-      ? "\u0db7\u0dcf\u0dab\u0dca\u0da9\u0dba \u0dc3\u0dcf\u0dbb\u0dca\u0dad\u0d9a\u0dc0 \u0dc3\u0ddc\u0dba\u0dcf \u0d9c\u0db1\u0dca\u0db1\u0dcf \u0dbd\u0daf\u0dd3!"
-      : "Product found successfully!",
-});
+          icon: "success",
+          title:
+            lang === "si"
+              ? "\u0dc3\u0dcf\u0dbb\u0dca\u0dad\u0d9a\u0dba\u0dd2"
+              : "Success",
+          text:
+            lang === "si"
+              ? "\u0db7\u0dcf\u0dab\u0dca\u0da9\u0dba \u0dc3\u0dcf\u0dbb\u0dca\u0dad\u0d9a\u0dc0 \u0dc3\u0ddc\u0dba\u0dcf \u0d9c\u0db1\u0dca\u0db1\u0dcf \u0dbd\u0daf\u0dd3!"
+              : "Product found successfully!",
+        });
       } else {
         await showRoundAlert({
           icon: "warning",
@@ -354,6 +356,7 @@ function AddProduct() {
   };
 
   const t = labels[lang];
+  const priceColClass = SHOW_MRP_AND_SAVINGS ? "col-4" : "col-6";
 
   return (
     <div className="main-container">
@@ -446,18 +449,20 @@ function AddProduct() {
             </div>
 
             {/* මිල ගණන් (Prices) */}
-            <div className="form-group col-4">
-              <label>{t.mktPrice}</label>
-              <input
-                type="number"
-                name="price"
-                value={product.price}
-                onChange={handleInputChange}
-                placeholder="0.00"
-              />
-            </div>
+            {SHOW_MRP_AND_SAVINGS && (
+              <div className="form-group col-4">
+                <label>{t.mktPrice}</label>
+                <input
+                  type="number"
+                  name="price"
+                  value={product.price}
+                  onChange={handleInputChange}
+                  placeholder="0.00"
+                />
+              </div>
+            )}
 
-            <div className="form-group col-4">
+            <div className={`form-group ${priceColClass}`}>
               <label>
                 {t.ourPrice} <span className="required">*</span>
               </label>
@@ -470,7 +475,7 @@ function AddProduct() {
               />
             </div>
 
-            <div className="form-group col-4">
+            <div className={`form-group ${priceColClass}`}>
               <label>{t.bulkPrice}</label>
               <input
                 type="number"

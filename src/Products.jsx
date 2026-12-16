@@ -12,6 +12,8 @@ import {
 } from "firebase/firestore";
 import { showRoundAlert, showRoundConfirm } from "./alerts";
 
+const SHOW_MRP_AND_SAVINGS = false;
+
 function Products() {
   const navigate = useNavigate();
   const [products, setProducts] = useState([]);
@@ -342,7 +344,7 @@ function Products() {
             <th style={{ padding: "10px" }}>UPC CODE</th>
             <th>ITEM NAME</th>
             <th>ITEM NAME ENGLISH</th>
-            <th>Price</th>
+            {SHOW_MRP_AND_SAVINGS && <th>Price</th>}
             <th>OUR PRICE</th>
             <th>Wholesale Price</th>
             <th>Rack No</th>
@@ -359,11 +361,13 @@ function Products() {
                 <td style={{ padding: "8px" }}>{item.upc_code}</td>
                 <td>{item.item_name_si}</td>
                 <td>{item.item_name_en}</td>
-                <td>
-                  {typeof item.price === "number"
-                    ? item.price.toFixed(2)
-                    : item.price}
-                </td>
+                {SHOW_MRP_AND_SAVINGS && (
+                  <td>
+                    {typeof item.price === "number"
+                      ? item.price.toFixed(2)
+                      : item.price}
+                  </td>
+                )}
                 <td>
                   {typeof item.our_price === "number"
                     ? item.our_price.toFixed(2)

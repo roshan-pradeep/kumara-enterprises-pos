@@ -22,6 +22,8 @@ import Attendance from './Attendance';
 import Leaves from './Leaves';
 import Customers from './Customers';
 import CreditBook from './CreditBook';
+import Services from './Services';
+import AddService from './AddService';
 
 import './App.css';
 
@@ -57,6 +59,8 @@ function AppContent() {
           <Route path="/leaves" element={<Leaves />} />
           <Route path="/customers" element={<Customers />} />
           <Route path="/credit-book" element={<CreditBook />} />
+          <Route path="/service" element={<Services />} />
+          <Route path="/add-service" element={<AddService />} />
           
           <Route path="*" element={<Navigate to="/dashboard" />} />
         </Routes>

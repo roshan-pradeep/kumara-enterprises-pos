@@ -4,6 +4,9 @@ import { collection, query, where, getDocs, getDoc,setDoc, addDoc, doc, updateDo
 import { useAuth } from "./AuthContext";
 import { showRoundAlert } from "./alerts"; // path එක ඔයාගේ folder structure එකට අනුව adjust කරගන්න
 import ItemReturnModal from "./components/ItemReturnModal";
+import ServicePriceModal from "./ServicePriceModal";
+
+
 
 function Billing() {
   const { cashier } = useAuth();
@@ -72,7 +75,11 @@ const [activeModalField, setActiveModalField] = useState(null);
 const [cashMethodSelected, setCashMethodSelected] = useState(false);
 const [selectedCreditBtn, setSelectedCreditBtn] = useState(null);
 const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
-
+const [vehicleNo, setVehicleNo] = useState("");
+const vehicleInputRef = useRef(null);
+const SHOW_MRP_AND_SAVINGS = false;
+const [serviceItems, setServiceItems] = useState([]);
+const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
 
   
 
@@ -263,6 +270,7 @@ useEffect(() => {
  // බිල් එක Clear කිරීම (Ctrl + C)
   const clearBill = useCallback(() => {
     setCart([]);
+    setServiceItems([]);
     setSearchedBill(false);
     setSearchedBillData(null);
 
@@ -329,19 +337,19 @@ showRoundAlert("success", "බිල්පත නැවත ලබාගන්න
   
   // ඊළඟ බිල්පතට යාම හෝ පේමන්ට් මොඩල් එක විවෘත කිරීම
   const handleNextBill = useCallback(() => {
-    // කාට් එක හිස් නම් (කිසිම item එකක් එකතු කර නැත්නම්) ඉදිරියට යෑම වළක්වයි
-    if (cart.length === 0) {
+    // කාට් එකත් සේවා ලැයිස්තුවත් දෙකම හිස් නම් ඉදිරියට යෑම වළක්වයි
+    if (cart.length === 0 && serviceItems.length === 0) {
       showRoundAlert(
         "warning",
-        "කරුණාකර මුලින්ම බිල්පතට අයිතම (Items) එකතු කරන්න!"
+        "කරුණාකර මුලින්ම බිල්පතට අයිතම (Items) හෝ සේවා (Services) එකතු කරන්න!"
       );
       return; // ඉදිරියට යෑම සම්පූර්ණයෙන්ම නවත්වයි
     }
 
-    // කාට් එකේ items තියෙනවා නම්, පේමන්ට් මොඩල් එක (Cash/Card තෝරන එක) ඕපන් කරයි
+    // items හෝ services තියෙනවා නම්, පේමන්ට් මොඩල් එක (Cash/Card තෝරන එක) ඕපන් කරයි
     setShowModal(true);
     setModalStep(-1);
-  }, [cart]);
+  }, [cart, serviceItems]);
   
 
 
@@ -724,12 +732,30 @@ showRoundAlert("success", "බිල්පත නැවත ලබාගන්න
     );
   };
 
-  // 🌟 5. Subtotal, TotalSavings සහ Total ගණනය කිරීම (Redeemed Discount අඩු වීම සමඟ)
-  const subtotal = useMemo(() => cart.reduce((sum, item) => sum + (item.ourPrice * item.qty), 0), [cart]);
-  const mktTotal = useMemo(() => cart.reduce((sum, item) => sum + (item.mktPrice * item.qty), 0), [cart]);
-  const totalSavings = useMemo(() => (mktTotal > subtotal ? mktTotal - subtotal : 0), [mktTotal, subtotal]);
+  // 🌟 5. Subtotal, TotalSavings සහ Total ගණනය කිරීම (Parts + Services + Redeemed Discount)
+  const partsSubtotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.ourPrice * item.qty, 0),
+    [cart]
+  );
+  const servicesSubtotal = useMemo(
+    () => serviceItems.reduce((sum, srv) => sum + (Number(srv.total) || 0), 0),
+    [serviceItems]
+  );
+  const subtotal = useMemo(
+    () => partsSubtotal + servicesSubtotal,
+    [partsSubtotal, servicesSubtotal]
+  );
+  const mktTotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.mktPrice * item.qty, 0),
+    [cart]
+  );
+  const totalSavings = useMemo(
+    () => (mktTotal > partsSubtotal ? mktTotal - partsSubtotal : 0),
+    [mktTotal, partsSubtotal]
+  );
   const total = Math.max(0, subtotal - redeemedDiscount);
 
+  
 
 const withTimeout = (promise, ms = 500) =>
   Promise.race([
@@ -739,7 +765,7 @@ const withTimeout = (promise, ms = 500) =>
 
 const persistBillAndCredit = useCallback(
   async (shouldPrint, creditInfo = null) => {
-    if (cart.length === 0) {
+    if (cart.length === 0 && serviceItems.length === 0) {
       showRoundAlert(
         "warning",
         lang === "si" ? "කරත්තය හිස්ය!" : "Cart is empty!"
@@ -757,6 +783,12 @@ const persistBillAndCredit = useCallback(
 
     // Credit Box එකේ number එකක් දාලා තියෙනවා නම් ඒක ගන්නවා; නැත්නම් loyaltyPhone ගන්නවා
     const customerPhone = creditBoxCustId || loyaltyPhone;
+
+    // වාහන අංකය (Vehicle Number) clean කරගැනීම
+    const cleanVehicleNo =
+      typeof vehicleNo !== "undefined"
+        ? String(vehicleNo || "").trim().toUpperCase()
+        : "";
 
     const currentSubtotal = cart.reduce(
       (sum, item) => sum + item.ourPrice * item.qty,
@@ -802,6 +834,8 @@ const persistBillAndCredit = useCallback(
       cash_given: cashGivenNum,
       credit_amount: hasCreditToSave ? rawCreditAmt : 0,
       customer_id: (creditBoxCustId || customerPhone) || null,
+      vehicleNo: cleanVehicleNo || null,
+      vehicle_no: cleanVehicleNo || null,
       points_discount: redeemedDiscount,
       totalSavings: (() => {
         const sub = currentSubtotal;
@@ -845,6 +879,8 @@ const persistBillAndCredit = useCallback(
           customerId: targetCreditCustId,
           customer_id: targetCreditCustId,
           phone: targetCreditCustId,
+          vehicleNo: cleanVehicleNo || null,
+          vehicle_no: cleanVehicleNo || null,
           creditAmount: billCreditAmt,
           credit_amount: billCreditAmt,
           billTotal: finalBillTotal,
@@ -1036,10 +1072,12 @@ if (customerPhone) {
           1500
         );
 
-        await withTimeout(
+      await withTimeout(
           addDoc(collection(db, "sales"), {
             bill_no: billNo,
             customer_phone: customerPhone,
+            vehicle_no: cleanVehicleNo || null,
+            vehicleNo: cleanVehicleNo || null,
             items: processedCartItems,
             total_amount: finalBillTotal,
             subtotal: currentSubtotal,
@@ -1066,6 +1104,7 @@ if (customerPhone) {
       localStorage.setItem("lastBillNo", String(newMaxNo));
 
       setCart([]);
+      setServiceItems([]);
       setShowModal(false);
       setShowCreditBox(false);
       setCreditPriceInput("");
@@ -1075,6 +1114,7 @@ if (customerPhone) {
       setPaymentMethod("Cash");
       setModalStep(0);
       setPhone("");
+      setVehicleNo("");
       setCustomerPoints(0);
       setRedeemPointsInput("");
       setRedeemedDiscount(0);
@@ -1104,7 +1144,7 @@ if (customerPhone) {
     }
   },
 
-  [
+ [
     cart,
     lang,
     billNo,
@@ -1114,6 +1154,7 @@ if (customerPhone) {
     paymentMethod,
     payment,
     phone,
+    vehicleNo,
     creditCustomerId,
     creditPriceInput,
     redeemedDiscount,
@@ -1125,7 +1166,7 @@ if (customerPhone) {
 // 🌟 6. බිල් එක අවසන් කිරීම (Cash අඩු නම් Credit Box open කරයි)
 const finishBilling = useCallback(
   async (shouldPrint) => {
-    if (cart.length === 0) {
+    if (cart.length === 0 && serviceItems.length === 0) {
       showRoundAlert(
         "warning",
         lang === "si" ? "කරත්තය හිස්ය!" : "Cart is empty!"
@@ -1604,6 +1645,15 @@ useEffect(() => {
       setIsReturnModalOpen((prev) => !prev);
     }
 
+    // 4. Ctrl + K එබූ විට Service Price Modal එක ඇරීම / වැසීම
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      setIsServiceModalOpen((prev) => !prev);
+    }
+
+
+
+
     // ... මීට පහළින් තියෙන අනිත් shortcut / arrow key checks එහෙම්මම තියන්න
 
     // 3. Held Modal එක ඇරලා තියෙන වෙලාවට ESC, Arrow Keys සහ Enter වැඩ කිරීම
@@ -1791,7 +1841,7 @@ useEffect(() => {
     </p>
   </div>
 
-{/* බිල්පත් අංකය, අයකැමි, දිනය සහ Loyalty Phone පෙන්වන කොටස */}
+{/* බිල්පත් අංකය, අයකැමි, දිනය, Loyalty Phone සහ වාහන අංකය පෙන්වන කොටස */}
 <div style={{ margin: "10px 0", borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingBottom: "10px", fontSize: "15px" }}>
   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px", marginBottom: "5px" }}>
     <span style={{ display: "inline-flex", alignItems: "baseline", gap: "4px", whiteSpace: "nowrap" }}>
@@ -1814,9 +1864,18 @@ useEffect(() => {
       searchedBillData?.phone ||
       "";
 
+    const vehicleToDisplay = (
+      (typeof vehicleNo !== "undefined" ? vehicleNo : "") ||
+      searchedBillData?.vehicleNo ||
+      searchedBillData?.vehicle_no ||
+      ""
+    )
+      .toString()
+      .trim();
+
     return (
       <>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px", marginBottom: phoneToDisplay ? "5px" : "0px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px", marginBottom: (phoneToDisplay || vehicleToDisplay) ? "5px" : "0px" }}>
           <span>
             {lang === "si" ? "දිනය :" : "Date :"}{" "}
             {searchedBillData?.date ? `${searchedBillData.date} ${searchedBillData.time || ''}` : `${date} ${time}`}
@@ -1827,10 +1886,19 @@ useEffect(() => {
         </div>
 
         {phoneToDisplay && (
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: vehicleToDisplay ? "4px" : "0px" }}>
             <span>
               {lang === "si" ? "පාරිභෝගික අංකය:" : "Loyalty Phone:"}{" "}
               <b>{phoneToDisplay}</b>
+            </span>
+          </div>
+        )}
+
+        {vehicleToDisplay && (
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+            <span>
+              {lang === "si" ? "වාහන අංකය -" : "Vehicle No -"}{" "}
+              <b>{vehicleToDisplay}</b>
             </span>
           </div>
         )}
@@ -1841,149 +1909,338 @@ useEffect(() => {
 
 
 
-
-        
-         {/* බිල් අයිටම් එකතු කරන සහ පෙන්වන මේසය (Table) */}
+        {/* බිල් අයිටම් එකතු කරන සහ පෙන්වන මේසය (Table) */}
 <table style={{ width: "100%", borderCollapse: "collapse" }}>
   <thead>
-    <tr style={{ borderBottom: `1px solid ${isDarkMode ? '#555' : '#000'}`, textAlign: "left", fontSize: "20px" }}>
-      <th style={{ padding: "5px", width: "45px" }}>{lang === "si" ? "ප්‍රමාණය" : "Qty"}</th>
-      <th style={{ padding: "5px", textAlign: "center" }}>{lang === "si" ? "සදහන් මිල" : "Mkt Price"}</th>
-      <th style={{ padding: "5px", textAlign: "center" }}>{lang === "si" ? "අපේ මිල" : "Our Price"}</th>
-      <th style={{ padding: "5px", textAlign: "right" }}>{lang === "si" ? "එකතුව" : "Total"}</th>
+    <tr
+      style={{
+        borderBottom: `1px solid ${isDarkMode ? "#555" : "#000"}`,
+        textAlign: "left",
+        fontSize: "20px",
+      }}
+    >
+      <th style={{ padding: "5px", width: "45px" }}>
+        {lang === "si" ? "ප්‍රමාණය" : "Qty"}
+      </th>
+      {SHOW_MRP_AND_SAVINGS && (
+        <th style={{ padding: "5px", textAlign: "center" }}>
+          {lang === "si" ? "සදහන් මිල" : "Mkt Price"}
+        </th>
+      )}
+      <th style={{ padding: "5px", textAlign: "center" }}>
+        {lang === "si" ? "අපේ මිල" : "Our Price"}
+      </th>
+      <th style={{ padding: "5px", textAlign: "right" }}>
+        {lang === "si" ? "එකතුව" : "Total"}
+      </th>
     </tr>
   </thead>
-  <tbody>
-    {cart.map((item, i) => (
-      <tr key={item.id || i} style={{ borderBottom: `1px dashed ${isDarkMode ? '#444' : '#ccc'}` }}>
-        <td colSpan="4" style={{ padding: "8px 0" }}>
-          
-          {/* භාණ්ඩයේ නම සහ අයිටම් එක ඉවත් කිරීමට (Remove) ඇති බොත්තම */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "3px" }}>
-            <span style={{ fontWeight: "bold", color: isDarkMode ? '#fff' : 'black', fontSize: "14px" }}>
-              {lang === "si" ? (item.nameSi || item.nameEn || "") : (item.nameEn || item.nameSi || "")}
+
+  
+<tbody>
+  {cart.length > 0 && (
+    <tr>
+      <td
+        colSpan="4"
+        style={{
+          textAlign: "center",
+          fontWeight: "bold",
+          padding: "6px 0 2px 0",
+          fontSize: "15px",
+        }}
+      >
+        {lang === "si" ? "අමතර කොටස්" : "Spare Parts"}
+      </td>
+    </tr>
+  )}
+  {cart.map((item, i) => (
+    <tr key={item.id || i} style={{ borderBottom: `1px dashed ${isDarkMode ? '#444' : '#ccc'}` }}>
+      <td colSpan="4" style={{ padding: "8px 0" }}>
+        
+        {/* භාණ්ඩයේ නම සහ අයිටම් එක ඉවත් කිරීමට (Remove) ඇති බොත්තම */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "3px" }}>
+          <span style={{ fontWeight: "bold", color: isDarkMode ? '#fff' : 'black', fontSize: "14px" }}>
+            {lang === "si" ? (item.nameSi || item.nameEn || "") : (item.nameEn || item.nameSi || "")}
+          </span>
+          {!searchedBill && (
+            <button 
+              onClick={() => removeItem(i)} 
+              title="Remove Item"
+              style={{ background: 'transparent', border: 'none', color: '#e74c3c', cursor: 'pointer', fontSize: '16px', fontWeight: 'bold', padding: '0 5px' }}
+            >
+              ×
+            </button>
+          )}
+        </div>
+                  
+        {/* ප්‍රමාණය, මාකට් ප්‍රයිස්, අපේ මිල සහ එකතුව වෙනස් කළ හැකි Input කොටු */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: SHOW_MRP_AND_SAVINGS ? "55px 1fr 1fr 1fr" : "55px 1.2fr 1fr",
+            alignItems: "center",
+            gap: "6px",
+          }}
+        >
+          {/* ප්‍රමාණය (Qty) Input එක */}
+          <input
+            type="text"
+            inputMode="decimal"
+            value={item.qty}
+            ref={(el) => {
+              if (!inputRefs.current[i]) inputRefs.current[i] = {};
+              inputRefs.current[i].qty = el;
+            }}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => updateItemField(i, "qty", e.target.value)}
+            onKeyDown={(e) => handleTableKeyDown(e, i, "qty")}
+            style={{
+              width: "50px",
+              textAlign: "center",
+              padding: "4px",
+              background: "transparent",
+              color: isDarkMode ? "#fff" : "#000",
+              border: "none",
+              outline: "none",
+              fontSize: "15px",
+            }}
+          />
+
+          {SHOW_MRP_AND_SAVINGS && (
+            <>
+              {/* සදහන් මිල (Market Price) Input එක - .toFixed(2) යොදා ඇත */}
+              <input
+                type="text"
+                inputMode="decimal"
+                value={
+                  item.mktPrice !== undefined && item.mktPrice !== "" && !isNaN(item.mktPrice)
+                    ? Number(item.mktPrice).toFixed(2)
+                    : item.mktPrice || ""
+                }
+                ref={(el) => {
+                  if (!inputRefs.current[i]) inputRefs.current[i] = {};
+                  inputRefs.current[i].mktPrice = el;
+                }}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => updateItemField(i, "mktPrice", e.target.value)}
+                onKeyDown={(e) => handleTableKeyDown(e, i, "mktPrice")}
+                style={{
+                  width: "100%",
+                  textAlign: "center",
+                  padding: "4px",
+                  background: "transparent",
+                  color: isDarkMode ? "#fff" : "#000",
+                  border: "none",
+                  outline: "none",
+                  fontSize: "15px",
+                }}
+              />
+            </>
+          )}
+
+          {/* අපේ මිල (Our Price) Input එක - .toFixed(2) යොදා ඇත */}
+          <input
+            type="text"
+            inputMode="decimal"
+            value={
+              item.ourPrice !== undefined && item.ourPrice !== "" && !isNaN(item.ourPrice)
+                ? Number(item.ourPrice).toFixed(2)
+                : item.ourPrice || ""
+            }
+            ref={(el) => {
+              if (!inputRefs.current[i]) inputRefs.current[i] = {};
+              inputRefs.current[i].ourPrice = el;
+            }}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => updateItemField(i, "ourPrice", e.target.value)}
+            onKeyDown={(e) => handleTableKeyDown(e, i, "ourPrice")}
+            style={{
+              width: "100%",
+              textAlign: "center",
+              padding: "4px",
+              background: "transparent",
+              color: isDarkMode ? "#fff" : "#000",
+              border: "none",
+              outline: "none",
+              fontSize: "15px",
+            }}
+          />
+
+          {/* එකතුව (Total) */}
+          <span
+            style={{
+              fontWeight: "bold",
+              textAlign: "right",
+              fontSize: "14px",
+              display: "inline-block",
+              transform: "translateX(14px)",
+            }}
+          >
+            {((parseFloat(item.ourPrice) || 0) * (parseFloat(item.qty) || 0)).toFixed(2)}
+          </span>
+        </div>
+      </td>
+    </tr>
+  ))}
+
+  {serviceItems.length > 0 && (
+    <tr>
+      <td colSpan="4" style={{ paddingTop: "8px" }}>
+        <div
+          style={{
+            textAlign: "center",
+            fontWeight: "bold",
+            fontSize: "15px",
+            marginBottom: "6px",
+          }}
+        >
+          {lang === "si" ? "සේවා සැපයිම" : "Services"}
+        </div>
+        {serviceItems.map((srv, idx) => (
+          <div
+            key={`${srv.id || "srv"}-${idx}`}
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              padding: "4px 2px",
+              fontSize: "15px",
+            }}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+              <span>{srv.name}</span>
+              {!searchedBill && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setServiceItems((prev) => prev.filter((_, i) => i !== idx))
+                  }
+                  title="Remove Service"
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "#e74c3c",
+                    cursor: "pointer",
+                    fontSize: "15px",
+                    fontWeight: "bold",
+                    padding: "0 4px",
+                  }}
+                >
+                  ×
+                </button>
+              )}
             </span>
-            {!searchedBill && (
-              <button 
-                onClick={() => removeItem(i)} 
-                title="Remove Item"
-                style={{ background: 'transparent', border: 'none', color: '#e74c3c', cursor: 'pointer', fontSize: '16px', fontWeight: 'bold', padding: '0 5px' }}
-              >
-                ×
-              </button>
-            )}
+            <span style={{ fontWeight: "bold", paddingRight: "2px" }}>
+              {Number(srv.total || 0).toFixed(2)}
+            </span>
           </div>
-                    
-                   {/* ප්‍රමාණය, මාකට් ප්‍රයිස්, අපේ මිල සහ එකතුව වෙනස් කළ හැකි Input කොටු */}
-<div style={{ display: "grid", gridTemplateColumns: "55px 1fr 1fr 1fr", alignItems: "center", gap: "6px" }}>
-  {/* ප්‍රමාණය (Qty) Input එක */}
-  <input 
-    type="text" 
-    inputMode="decimal"
-    value={item.qty} 
-    ref={(el) => {
-      if (!inputRefs.current[i]) inputRefs.current[i] = {};
-      inputRefs.current[i].qty = el;
-    }}
-    onFocus={(e) => e.target.select()}
-    onChange={(e) => updateItemField(i, 'qty', e.target.value)} 
-    onKeyDown={(e) => handleTableKeyDown(e, i, 'qty')}
-    style={{ width: "50px", textAlign: "center", padding: "4px", background: "transparent", color: isDarkMode ? '#fff' : '#000', border: 'none', outline: 'none', fontSize: '15px' }} 
-  />
-
-  {/* සදහන් මිල (Market Price) Input එක - .toFixed(2) යොදා ඇත */}
-  <input 
-    type="text" 
-    inputMode="decimal"
-    value={
-      item.mktPrice !== undefined && item.mktPrice !== "" && !isNaN(item.mktPrice)
-        ? Number(item.mktPrice).toFixed(2)
-        : item.mktPrice || ""
-    } 
-    ref={(el) => {
-      if (!inputRefs.current[i]) inputRefs.current[i] = {};
-      inputRefs.current[i].mktPrice = el;
-    }}
-    onFocus={(e) => e.target.select()}
-    onChange={(e) => updateItemField(i, 'mktPrice', e.target.value)} 
-    onKeyDown={(e) => handleTableKeyDown(e, i, 'mktPrice')}
-    style={{ width: "100%", textAlign: "center", padding: "4px", background: "transparent", color: isDarkMode ? '#fff' : '#000', border: 'none', outline: 'none', fontSize: '15px' }} 
-  />
-
-  {/* අපේ මිල (Our Price) Input එක - .toFixed(2) යොදා ඇත */}
-  <input 
-    type="text" 
-    inputMode="decimal"
-    value={
-      item.ourPrice !== undefined && item.ourPrice !== "" && !isNaN(item.ourPrice)
-        ? Number(item.ourPrice).toFixed(2)
-        : item.ourPrice || ""
-    } 
-    ref={(el) => {
-      if (!inputRefs.current[i]) inputRefs.current[i] = {};
-      inputRefs.current[i].ourPrice = el;
-    }}
-    onFocus={(e) => e.target.select()}
-    onChange={(e) => updateItemField(i, 'ourPrice', e.target.value)} 
-    onKeyDown={(e) => handleTableKeyDown(e, i, 'ourPrice')}
-    style={{ width: "100%", textAlign: "center", padding: "4px", background: "transparent", color: isDarkMode ? '#fff' : '#000', border: 'none', outline: 'none', fontSize: '15px' }} 
-  />
-
-  {/* එකතුව (Total) */}
-  <span style={{ fontWeight: "bold", textAlign: "right", fontSize: "14px" }}>
-    {((parseFloat(item.ourPrice) || 0) * (parseFloat(item.qty) || 0)).toFixed(2)}
-  </span>
-</div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
+        ))}
+      </td>
+    </tr>
+  )}
+</tbody>
           </table>
 
           {/*  මුළු එකතුව, ගෙවූ මුදල සහ ඉතිරි මුදල් පෙන්වන පහළ කොටස */}
-          <div style={{ marginTop: "15px", borderTop: `1px solid ${isDarkMode ? '#555' : '#000'}`, paddingTop: "10px", fontSize: "16px" }}>
-            
-
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "50px", marginBottom: "4px", fontWeight: "bold" }}>
+          <div
+            style={{
+              marginTop: "15px",
+              borderTop: `1px solid ${isDarkMode ? "#555" : "#000"}`,
+              paddingTop: "10px",
+              fontSize: "16px",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: "50px",
+                marginBottom: "4px",
+                fontWeight: "bold",
+              }}
+            >
               <span>{lang === "si" ? "මුළු එකතුව:" : "Grand Total:"}</span>
-              <span style={{ minWidth: "90px", textAlign: "right" }}>{total.toFixed(2)}</span>
+              <span style={{ minWidth: "90px", textAlign: "right" }}>
+                {total.toFixed(2)}
+              </span>
             </div>
 
             {/* මුදල් මඟින් (Cash) ගෙවන විට පමණක් පෙන්වන කොටස */}
-            {paymentMethod === 'Cash' && (
+            {paymentMethod === "Cash" && (
               <>
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: "50px", marginBottom: "4px" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    gap: "50px",
+                    marginBottom: "4px",
+                  }}
+                >
                   <span>{lang === "si" ? "ගෙවූ මුදල:" : "Cash Given:"}</span>
-                  <span style={{ minWidth: "90px", textAlign: "right" }}>{Number(payment.cash || 0).toFixed(2)}</span>
+                  <span style={{ minWidth: "90px", textAlign: "right" }}>
+                    {Number(payment.cash || 0).toFixed(2)}
+                  </span>
                 </div>
 
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: "50px", marginBottom: "10px", fontWeight: "bold" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    gap: "50px",
+                    marginBottom: "10px",
+                    fontWeight: "bold",
+                  }}
+                >
                   <span>{lang === "si" ? "ඉතිරි මුදල:" : "Balance:"}</span>
-                  <span style={{ minWidth: "90px", textAlign: "right" }}>{(Number(payment.cash || 0) - total).toFixed(2)}</span>
+                  <span style={{ minWidth: "90px", textAlign: "right" }}>
+                    {(Number(payment.cash || 0) - total).toFixed(2)}
+                  </span>
                 </div>
               </>
             )}
 
             {/* පාරිභෝගිකයාට ඉතිරි වූ මුළු ලාභය පෙන්වීම */}
-{totalSavings > 0 && (
-  <div style={{ margin: "15px 0", padding: "10px", border: `2px solid ${isDarkMode ? '#050505f6' : '#000'}`, textAlign: "center", fontSize: "20px", background: isDarkMode ? '#0e0d0d' : '#fff' }}>
-    {lang === "si" ? `ඔබට ලැබුණු ලාභය රුපියල්` : `Your Total Savings: Rs.`}
-    <div style={{ fontWeight: "bold", fontSize: "22px", color: '#070707e8' }}>{totalSavings.toFixed(2)}</div>
-  </div>
-)}
+            {SHOW_MRP_AND_SAVINGS && totalSavings > 0 && (
+              <div
+                style={{
+                  margin: "15px 0",
+                  padding: "10px",
+                  border: `2px solid ${isDarkMode ? "#050505f6" : "#000"}`,
+                  textAlign: "center",
+                  fontSize: "20px",
+                  background: isDarkMode ? "#0e0d0d" : "#fff",
+                }}
+              >
+                {lang === "si"
+                  ? "ඔබට ලැබුණු ලාභය රුපියල්"
+                  : "Your Total Savings: Rs."}
+                <div
+                  style={{
+                    fontWeight: "bold",
+                    fontSize: "22px",
+                    color: "#070707e8",
+                  }}
+                >
+                  {totalSavings.toFixed(2)}
+                </div>
+              </div>
+            )}
 
-{/* Cart එකේ අයිටම් තියෙනවා නම් විතරක් (cart.length > 0) භාණ්ඩ ගණන පෙට්ටිය පෙන්වීම */}
-{cart && cart.length > 0 && (
-  <div style={{ 
-    margin: "10px 0", 
-    padding: "6px", 
-    border: `1px solid ${isDarkMode ? '#555' : '#000'}`, 
-    textAlign: "center", 
-    fontSize: "16px", 
-    fontWeight: "bold",
-    background: isDarkMode ? '#2c2c2c' : '#fff'
-  }}>
-    {lang === "si" ? `භාණ්ඩ ගණන : ${cart.length}` : `Total Items: ${cart.length}`}
+           {(cart.length > 0 || serviceItems.length > 0) && (
+  <div
+    style={{
+      margin: "10px 0",
+      padding: "6px",
+      border: `1px solid ${isDarkMode ? "#555" : "#000"}`,
+      textAlign: "center",
+      fontSize: "16px",
+      fontWeight: "bold",
+      background: isDarkMode ? "#2c2c2c" : "#fff",
+    }}
+  >
+    {lang === "si"
+      ? `භාණ්ඩ ගණන : ${cart.length}`
+      : `Total Items: ${cart.length}`}
   </div>
 )}
            
@@ -2312,8 +2569,7 @@ useEffect(() => {
       HELD BILLS [Ctrl+U] ({heldBills.length}) 📂
     </button>
   )}
-
- {/* ITEM RETURN බටන් එක */}
+{/* ITEM RETURN බටන් එක */}
 <button
   type="button"
   onClick={() => setIsReturnModalOpen((prev) => !prev)}
@@ -2331,12 +2587,40 @@ useEffect(() => {
   Item Return [Ctrl+I] ↩️
 </button>
 
-  {/* Item Return Modal */}
-  <ItemReturnModal
-    isOpen={isReturnModalOpen}
-    onClose={() => setIsReturnModalOpen(false)}
-    cashier={cashier}
-  />
+{/* SERVICE බටන් එක */}
+<button
+  type="button"
+  onClick={() => setIsServiceModalOpen(true)}
+  style={{
+    padding: "15px",
+    backgroundColor: "#f1c40f",
+    color: "#111",
+    border: "none",
+    cursor: "pointer",
+    borderRadius: "4px",
+    fontWeight: "bold",
+    margin: "5px 0",
+  }}
+>
+  Service [Ctrl+K]
+</button>
+
+{/* Item Return Modal */}
+<ItemReturnModal
+  isOpen={isReturnModalOpen}
+  onClose={() => setIsReturnModalOpen(false)}
+  cashier={cashier}
+/>
+
+{/* Service Price Modal */}
+<ServicePriceModal
+  isOpen={isServiceModalOpen}
+  onClose={() => setIsServiceModalOpen(false)}
+  onAddServices={(newServices) => {
+    setServiceItems((prev) => [...prev, ...newServices]);
+  }}
+  isDarkMode={isDarkMode}
+/>
 </div>
     </div>
 
@@ -2345,7 +2629,7 @@ useEffect(() => {
   <div style={{ position: "fixed", top: "20%", left: "33%", background: isDarkMode ? '#1e1e1e' : '#fff', color: isDarkMode ? '#fff' : '#000', padding: "30px", border: `2px solid ${isDarkMode ? '#555' : '#333'}`, zIndex: 100, boxShadow: "0 4px 10px rgba(0,0,0,0.3)", borderRadius: '8px', width: '380px' }}>
     
     {/* 🌟 1. පාරිභෝගික දුරකථන අංකය (Customer Phone Input) */}
-    <div style={{ marginBottom: "15px", padding: "10px", background: isDarkMode ? '#2a2a2a' : '#f1f2f6', borderRadius: '6px', border: "1px solid #ccc" }}>
+    <div style={{ marginBottom: "12px", padding: "10px", background: isDarkMode ? '#2a2a2a' : '#f1f2f6', borderRadius: '6px', border: "1px solid #ccc" }}>
       <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>
         {lang === "si" ? "පාරිභෝගික දුරකථන අංකය (Loyalty Phone):" : "Customer Phone:"}
       </label>
@@ -2370,7 +2654,10 @@ useEffect(() => {
             if (cashCardDiv) cashCardDiv.focus();
           } else if (e.key === "ArrowDown") {
             e.preventDefault();
-            if (customerPoints > 0 && redeemInputRef.current) {
+            if (vehicleInputRef.current) {
+              vehicleInputRef.current.focus();
+              vehicleInputRef.current.select();
+            } else if (customerPoints > 0 && redeemInputRef.current) {
               redeemInputRef.current.focus();
               redeemInputRef.current.select();
             } else {
@@ -2392,7 +2679,60 @@ useEffect(() => {
       />
     </div>
 
-
+    {/* 🌟 1B. වාහන අංකය (Vehicle Number Input) */}
+    <div style={{ marginBottom: "15px", padding: "10px", background: isDarkMode ? '#2a2a2a' : '#f1f2f6', borderRadius: '6px', border: "1px solid #ccc" }}>
+      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>
+        {lang === "si" ? "වාහන අංකය:" : "Vehicle Number:"}
+      </label>
+      
+      <input
+        ref={vehicleInputRef}
+        id="vehicleNumberInputBox"
+        type="text"
+        placeholder="උදා: BDK3461"
+        value={vehicleNo || ""}
+        onChange={(e) => setVehicleNo(e.target.value.toUpperCase())}
+        onFocus={() => setActiveModalField("vehicle")}
+        onBlur={() =>
+          setActiveModalField((prev) => (prev === "vehicle" ? null : prev))
+        }
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.stopPropagation();
+            setModalStep(0);
+            const cashCardDiv = document.getElementById("cashCardContainerDiv");
+            if (cashCardDiv) cashCardDiv.focus();
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            if (customerPoints > 0 && redeemInputRef.current) {
+              redeemInputRef.current.focus();
+              redeemInputRef.current.select();
+            } else {
+              const cashCardDiv = document.getElementById("cashCardContainerDiv");
+              if (cashCardDiv) cashCardDiv.focus();
+            }
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            if (phoneInputRef.current) {
+              phoneInputRef.current.focus();
+              phoneInputRef.current.select();
+            }
+          }
+        }}
+        style={{
+          width: "100%",
+          padding: "8px",
+          boxSizing: "border-box",
+          background: isDarkMode ? "#333" : "#fff",
+          color: isDarkMode ? "#fff" : "#000",
+          border: "1px solid #77f",
+          borderRadius: "4px",
+          textTransform: "uppercase",
+          ...getFocusStyle("vehicle"),
+        }}
+      />
+    </div>
 
    {/* 🌟 2. Loyalty Points සහ Redeem Section එක */}
    {phone && phone.trim().length > 0 && (
@@ -2403,114 +2743,115 @@ useEffect(() => {
        
        {customerPoints > 0 && redeemedDiscount === 0 && (
          <div style={{ display: "flex", gap: "8px" }}>
-<input
-            ref={redeemInputRef}
-            id="pointsRedeemInputBox"
-            type="number"
-            placeholder="Points to redeem..."
-            value={redeemPointsInput}
-            onChange={(e) => setRedeemPointsInput(e.target.value)}
-            onFocus={() => setActiveModalField("pointsInput")}
-            onBlur={() =>
-              setActiveModalField((prev) =>
-                prev === "pointsInput" ? null : prev
-              )
-            }
-            onKeyDown={(e) => {
-              if (e.key === "ArrowRight") {
-                e.preventDefault();
-                const redeemBtn = document.getElementById("redeemActionButton");
-                if (redeemBtn) redeemBtn.focus();
-              } else if (e.key === "ArrowDown") {
-                e.preventDefault();
-                const cashCardDiv = document.getElementById("cashCardContainerDiv");
-                if (cashCardDiv) cashCardDiv.focus();
-              } else if (e.key === "ArrowUp") {
-                e.preventDefault();
-                if (phoneInputRef.current) {
-                  phoneInputRef.current.focus();
-                  phoneInputRef.current.select();
-                }
-              } else if (e.key === "Enter") {
-                e.preventDefault();
-                if (
-                  redeemPointsInput &&
-                  redeemPointsInput.trim() !== "" &&
-                  parseInt(redeemPointsInput) > 0
-                ) {
-                  handleRedeemPoints();
-                }
-                if (cashInputRef.current) {
-                  cashInputRef.current.focus();
-                  cashInputRef.current.select();
-                }
-              }
-            }}
-            style={{
-              padding: "6px",
-              width: "140px",
-              borderRadius: "4px",
-              background: isDarkMode ? "#333" : "#fff",
-              color: isDarkMode ? "#fff" : "#000",
-              border: "1px solid #77f",
-              fontSize: "13px",
-              ...getFocusStyle("pointsInput"),
-            }}
-          />
+           <input
+             ref={redeemInputRef}
+             id="pointsRedeemInputBox"
+             type="number"
+             placeholder="Points to redeem..."
+             value={redeemPointsInput}
+             onChange={(e) => setRedeemPointsInput(e.target.value)}
+             onFocus={() => setActiveModalField("pointsInput")}
+             onBlur={() =>
+               setActiveModalField((prev) =>
+                 prev === "pointsInput" ? null : prev
+               )
+             }
+             onKeyDown={(e) => {
+               if (e.key === "ArrowRight") {
+                 e.preventDefault();
+                 const redeemBtn = document.getElementById("redeemActionButton");
+                 if (redeemBtn) redeemBtn.focus();
+               } else if (e.key === "ArrowDown") {
+                 e.preventDefault();
+                 const cashCardDiv = document.getElementById("cashCardContainerDiv");
+                 if (cashCardDiv) cashCardDiv.focus();
+               } else if (e.key === "ArrowUp") {
+                 e.preventDefault();
+                 if (vehicleInputRef.current) {
+                   vehicleInputRef.current.focus();
+                   vehicleInputRef.current.select();
+                 } else if (phoneInputRef.current) {
+                   phoneInputRef.current.focus();
+                   phoneInputRef.current.select();
+                 }
+               } else if (e.key === "Enter") {
+                 e.preventDefault();
+                 if (
+                   redeemPointsInput &&
+                   redeemPointsInput.trim() !== "" &&
+                   parseInt(redeemPointsInput) > 0
+                 ) {
+                   handleRedeemPoints();
+                 }
+                 if (cashInputRef.current) {
+                   cashInputRef.current.focus();
+                   cashInputRef.current.select();
+                 }
+               }
+             }}
+             style={{
+               padding: "6px",
+               width: "140px",
+               borderRadius: "4px",
+               background: isDarkMode ? "#333" : "#fff",
+               color: isDarkMode ? "#fff" : "#000",
+               border: "1px solid #77f",
+               fontSize: "13px",
+               ...getFocusStyle("pointsInput"),
+             }}
+           />
 
-          {/* 🌟 Redeem Button එක */}
-          <button
-            id="redeemActionButton"
-            type="button"
-            onFocus={() => setActiveModalField("redeemBtn")}
-            onBlur={() =>
-              setActiveModalField((prev) => (prev === "redeemBtn" ? null : prev))
-            }
-            onClick={() => {
-              handleRedeemPoints();
-              if (cashInputRef.current) {
-                cashInputRef.current.focus();
-                cashInputRef.current.select();
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                handleRedeemPoints();
-                if (cashInputRef.current) {
-                  cashInputRef.current.focus();
-                  cashInputRef.current.select();
-                }
-              } else if (e.key === "ArrowUp") {
-                e.preventDefault();
-                if (redeemInputRef.current) {
-                  redeemInputRef.current.focus();
-                  redeemInputRef.current.select();
-                }
-              } else if (e.key === "ArrowDown") {
-                e.preventDefault();
-                const cashCardDiv = document.getElementById("cashCardContainerDiv");
-                if (cashCardDiv) cashCardDiv.focus();
-              }
-            }}
-            style={{
-              padding: "6px 12px",
-              background: "#e74c3c",
-              color: "#fff",
-              border: "none",
-              borderRadius: "4px",
-              cursor: "pointer",
-              fontWeight: "bold",
-              fontSize: "12px",
-              ...getFocusStyle("redeemBtn"),
-            }}
-          >
-            Redeem
-          </button>
-        </div>
-      )}
-
-
+           {/* 🌟 Redeem Button එක */}
+           <button
+             id="redeemActionButton"
+             type="button"
+             onFocus={() => setActiveModalField("redeemBtn")}
+             onBlur={() =>
+               setActiveModalField((prev) => (prev === "redeemBtn" ? null : prev))
+             }
+             onClick={() => {
+               handleRedeemPoints();
+               if (cashInputRef.current) {
+                 cashInputRef.current.focus();
+                 cashInputRef.current.select();
+               }
+             }}
+             onKeyDown={(e) => {
+               if (e.key === "Enter" || e.key === " ") {
+                 e.preventDefault();
+                 handleRedeemPoints();
+                 if (cashInputRef.current) {
+                   cashInputRef.current.focus();
+                   cashInputRef.current.select();
+                 }
+               } else if (e.key === "ArrowUp") {
+                 e.preventDefault();
+                 if (redeemInputRef.current) {
+                   redeemInputRef.current.focus();
+                   redeemInputRef.current.select();
+                 }
+               } else if (e.key === "ArrowDown") {
+                 e.preventDefault();
+                 const cashCardDiv = document.getElementById("cashCardContainerDiv");
+                 if (cashCardDiv) cashCardDiv.focus();
+               }
+             }}
+             style={{
+               padding: "6px 12px",
+               background: "#e74c3c",
+               color: "#fff",
+               border: "none",
+               borderRadius: "4px",
+               cursor: "pointer",
+               fontWeight: "bold",
+               fontSize: "12px",
+               ...getFocusStyle("redeemBtn"),
+             }}
+           >
+             Redeem
+           </button>
+         </div>
+       )}
 
        {redeemedDiscount > 0 && (
          <div style={{ color: "#2ecc71", fontSize: "13px", marginTop: "5px", fontWeight: "bold", display: "flex", justifyContent: "space-between", alignItems: "center" }}>

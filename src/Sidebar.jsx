@@ -85,6 +85,23 @@ export default function Sidebar() {
           
           {/* තොග (Stock) කළමනාකරණය [Ctrl+F7] */}
           <li><Link to="/stock" className="nav-link btn-stock" onClick={handleLinkClick}>STOCK <span style={{ float: 'right', fontSize: '11px', opacity: 0.7 }}>[Ctrl+F7]</span></Link></li>
+
+          {/* Service කළමනාකරණය */}
+          <li>
+            <Link
+              to="/service"
+              className="nav-link btn-service"
+              onClick={handleLinkClick}
+              style={{
+                backgroundColor: '#1e16d8',
+                color: '#ffffff',
+                fontWeight: 'bold',
+                textAlign: 'center',
+              }}
+            >
+              SERVICE
+            </Link>
+          </li>
           
           {/* බිල්පත් ගෙවීම් [Ctrl+F9] */}
           {/*<li><Link to="/bill-pay" className="nav-link btn-billpay" onClick={handleLinkClick}>Bill Pay <span style={{ float: 'right', fontSize: '11px', opacity: 0.7 }}>[Ctrl+F9]</span></Link></li>*/}
