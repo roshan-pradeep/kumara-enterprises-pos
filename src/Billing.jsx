@@ -1936,7 +1936,7 @@ useEffect(() => {
     </tr>
   </thead>
 
-  
+
 
   <tbody>
     {cart.length > 0 && (
@@ -2074,7 +2074,7 @@ useEffect(() => {
                 textAlign: "right",
                 fontSize: "15px",
                 display: "inline-block",
-                transform: "translateX(20px)",
+                transform: "translateX(2px)",
               }}
             >
               {((parseFloat(item.ourPrice) || 0) * (parseFloat(item.qty) || 0)).toFixed(2)}

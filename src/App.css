@@ -630,6 +630,11 @@
   .receipt-box table tbody span[style*="textAlign: right"] {
     font-size: 15px !important;
   }
+
+  /* Table Header වචන ("ප්‍රමාණය", "මිල", "එකතුව") විතරක් font size වැඩි කිරීම */
+  .receipt-box table thead th {
+    font-size: 16px !important;
+  }
 }
 
 /* popup alret design */
