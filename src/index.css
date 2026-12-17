@@ -96,3 +96,22 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+@media print {
+  .receipt-align-right {
+    text-align: right !important;
+    transform: translateX(6px) !important;
+    display: block !important;
+    width: 100% !important;
+  }
+
+  .print-shift-price {
+    display: inline-block !important;
+    transform: translateX(-6px) !important;
+  }
+
+  .print-shift-total {
+    display: inline-block !important;
+    transform: translateX(6px) !important;
+  }
+}

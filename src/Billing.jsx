@@ -1909,7 +1909,7 @@ useEffect(() => {
 
 
 
-        {/* බිල් අයිටම් එකතු කරන සහ පෙන්වන මේසය (Table) */}
+      {/* බිල් අයිටම් එකතු කරන සහ පෙන්වන මේසය (Table) */}
 <table style={{ width: "100%", borderCollapse: "collapse" }}>
   <thead>
     <tr
@@ -1927,219 +1927,220 @@ useEffect(() => {
           {lang === "si" ? "සදහන් මිල" : "Mkt Price"}
         </th>
       )}
-      <th style={{ padding: "5px", textAlign: "center" }}>
-        {lang === "si" ? "අපේ මිල" : "Our Price"}
+      <th style={{ padding: "5px 6px 5px 0px", textAlign: "right" }}>
+        {lang === "si" ? "මිල" : "Our Price"}
       </th>
-      <th style={{ padding: "5px", textAlign: "right" }}>
+      <th style={{ padding: "5px 0px 5px 5px", textAlign: "right" }}>
         {lang === "si" ? "එකතුව" : "Total"}
       </th>
     </tr>
   </thead>
 
   
-<tbody>
-  {cart.length > 0 && (
-    <tr>
-      <td
-        colSpan="4"
-        style={{
-          textAlign: "center",
-          fontWeight: "bold",
-          padding: "6px 0 2px 0",
-          fontSize: "15px",
-        }}
-      >
-        {lang === "si" ? "අමතර කොටස්" : "Spare Parts"}
-      </td>
-    </tr>
-  )}
-  {cart.map((item, i) => (
-    <tr key={item.id || i} style={{ borderBottom: `1px dashed ${isDarkMode ? '#444' : '#ccc'}` }}>
-      <td colSpan="4" style={{ padding: "8px 0" }}>
-        
-        {/* භාණ්ඩයේ නම සහ අයිටම් එක ඉවත් කිරීමට (Remove) ඇති බොත්තම */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "3px" }}>
-          <span style={{ fontWeight: "bold", color: isDarkMode ? '#fff' : 'black', fontSize: "14px" }}>
-            {lang === "si" ? (item.nameSi || item.nameEn || "") : (item.nameEn || item.nameSi || "")}
-          </span>
-          {!searchedBill && (
-            <button 
-              onClick={() => removeItem(i)} 
-              title="Remove Item"
-              style={{ background: 'transparent', border: 'none', color: '#e74c3c', cursor: 'pointer', fontSize: '16px', fontWeight: 'bold', padding: '0 5px' }}
-            >
-              ×
-            </button>
-          )}
-        </div>
-                  
-        {/* ප්‍රමාණය, මාකට් ප්‍රයිස්, අපේ මිල සහ එකතුව වෙනස් කළ හැකි Input කොටු */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: SHOW_MRP_AND_SAVINGS ? "55px 1fr 1fr 1fr" : "55px 1.2fr 1fr",
-            alignItems: "center",
-            gap: "6px",
-          }}
-        >
-          {/* ප්‍රමාණය (Qty) Input එක */}
-          <input
-            type="text"
-            inputMode="decimal"
-            value={item.qty}
-            ref={(el) => {
-              if (!inputRefs.current[i]) inputRefs.current[i] = {};
-              inputRefs.current[i].qty = el;
-            }}
-            onFocus={(e) => e.target.select()}
-            onChange={(e) => updateItemField(i, "qty", e.target.value)}
-            onKeyDown={(e) => handleTableKeyDown(e, i, "qty")}
-            style={{
-              width: "50px",
-              textAlign: "center",
-              padding: "4px",
-              background: "transparent",
-              color: isDarkMode ? "#fff" : "#000",
-              border: "none",
-              outline: "none",
-              fontSize: "15px",
-            }}
-          />
 
-          {SHOW_MRP_AND_SAVINGS && (
-            <>
-              {/* සදහන් මිල (Market Price) Input එක - .toFixed(2) යොදා ඇත */}
-              <input
-                type="text"
-                inputMode="decimal"
-                value={
-                  item.mktPrice !== undefined && item.mktPrice !== "" && !isNaN(item.mktPrice)
-                    ? Number(item.mktPrice).toFixed(2)
-                    : item.mktPrice || ""
-                }
-                ref={(el) => {
-                  if (!inputRefs.current[i]) inputRefs.current[i] = {};
-                  inputRefs.current[i].mktPrice = el;
-                }}
-                onFocus={(e) => e.target.select()}
-                onChange={(e) => updateItemField(i, "mktPrice", e.target.value)}
-                onKeyDown={(e) => handleTableKeyDown(e, i, "mktPrice")}
-                style={{
-                  width: "100%",
-                  textAlign: "center",
-                  padding: "4px",
-                  background: "transparent",
-                  color: isDarkMode ? "#fff" : "#000",
-                  border: "none",
-                  outline: "none",
-                  fontSize: "15px",
-                }}
-              />
-            </>
-          )}
-
-          {/* අපේ මිල (Our Price) Input එක - .toFixed(2) යොදා ඇත */}
-          <input
-            type="text"
-            inputMode="decimal"
-            value={
-              item.ourPrice !== undefined && item.ourPrice !== "" && !isNaN(item.ourPrice)
-                ? Number(item.ourPrice).toFixed(2)
-                : item.ourPrice || ""
-            }
-            ref={(el) => {
-              if (!inputRefs.current[i]) inputRefs.current[i] = {};
-              inputRefs.current[i].ourPrice = el;
-            }}
-            onFocus={(e) => e.target.select()}
-            onChange={(e) => updateItemField(i, "ourPrice", e.target.value)}
-            onKeyDown={(e) => handleTableKeyDown(e, i, "ourPrice")}
-            style={{
-              width: "100%",
-              textAlign: "center",
-              padding: "4px",
-              background: "transparent",
-              color: isDarkMode ? "#fff" : "#000",
-              border: "none",
-              outline: "none",
-              fontSize: "15px",
-            }}
-          />
-
-          {/* එකතුව (Total) */}
-          <span
-            style={{
-              fontWeight: "bold",
-              textAlign: "right",
-              fontSize: "14px",
-              display: "inline-block",
-              transform: "translateX(14px)",
-            }}
-          >
-            {((parseFloat(item.ourPrice) || 0) * (parseFloat(item.qty) || 0)).toFixed(2)}
-          </span>
-        </div>
-      </td>
-    </tr>
-  ))}
-
-  {serviceItems.length > 0 && (
-    <tr>
-      <td colSpan="4" style={{ paddingTop: "8px" }}>
-        <div
+  <tbody>
+    {cart.length > 0 && (
+      <tr>
+        <td
+          colSpan="4"
           style={{
             textAlign: "center",
             fontWeight: "bold",
+            padding: "6px 0 2px 0",
             fontSize: "15px",
-            marginBottom: "6px",
           }}
         >
-          {lang === "si" ? "සේවා සැපයිම" : "Services"}
-        </div>
-        {serviceItems.map((srv, idx) => (
+          {lang === "si" ? "----අමතර කොටස්----" : "----Spare Parts----"}
+        </td>
+      </tr>
+    )}
+    {cart.map((item, i) => (
+      <tr key={item.id || i} style={{ borderBottom: `1px dashed ${isDarkMode ? '#444' : '#ccc'}` }}>
+        <td colSpan="4" style={{ padding: "8px 0" }}>
+          {/* භාණ්ඩයේ නම සහ අයිටම් එක ඉවත් කිරීමට (Remove) ඇති බොත්තම */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "3px" }}>
+            <span style={{ fontWeight: "bold", color: isDarkMode ? '#fff' : 'black', fontSize: "14px" }}>
+              {lang === "si" ? (item.nameSi || item.nameEn || "") : (item.nameEn || item.nameSi || "")}
+            </span>
+            {!searchedBill && (
+              <button
+                onClick={() => removeItem(i)}
+                title="Remove Item"
+                style={{ background: 'transparent', border: 'none', color: '#e74c3c', cursor: 'pointer', fontSize: '16px', fontWeight: 'bold', padding: '0 5px' }}
+              >
+                ×
+              </button>
+            )}
+          </div>
+
+          {/* ප්‍රමාණය, මාකට් ප්‍රයිස්, අපේ මිල සහ එකතුව වෙනස් කළ හැකි Input කොටු */}
           <div
-            key={`${srv.id || "srv"}-${idx}`}
             style={{
-              display: "flex",
-              justifyContent: "space-between",
+              display: "grid",
+              gridTemplateColumns: SHOW_MRP_AND_SAVINGS ? "55px 1fr 1fr 1fr" : "55px 1.2fr 1fr",
               alignItems: "center",
-              padding: "4px 2px",
-              fontSize: "15px",
+              gap: "6px",
             }}
           >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-              <span>{srv.name}</span>
-              {!searchedBill && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setServiceItems((prev) => prev.filter((_, i) => i !== idx))
+            {/* ප්‍රමාණය (Qty) Input එක */}
+            <input
+              type="text"
+              inputMode="decimal"
+              value={item.qty}
+              ref={(el) => {
+                if (!inputRefs.current[i]) inputRefs.current[i] = {};
+                inputRefs.current[i].qty = el;
+              }}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => updateItemField(i, "qty", e.target.value)}
+              onKeyDown={(e) => handleTableKeyDown(e, i, "qty")}
+              style={{
+                width: "50px",
+                textAlign: "center",
+                padding: "4px",
+                background: "transparent",
+                color: isDarkMode ? "#fff" : "#000",
+                border: "none",
+                outline: "none",
+                fontSize: "15px",
+              }}
+            />
+
+            {SHOW_MRP_AND_SAVINGS && (
+              <>
+                {/* සදහන් මිල (Market Price) Input එක - .toFixed(2) යොදා ඇත */}
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={
+                    item.mktPrice !== undefined && item.mktPrice !== "" && !isNaN(item.mktPrice)
+                      ? Number(item.mktPrice).toFixed(2)
+                      : item.mktPrice || ""
                   }
-                  title="Remove Service"
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    color: "#e74c3c",
-                    cursor: "pointer",
-                    fontSize: "15px",
-                    fontWeight: "bold",
-                    padding: "0 4px",
+                  ref={(el) => {
+                    if (!inputRefs.current[i]) inputRefs.current[i] = {};
+                    inputRefs.current[i].mktPrice = el;
                   }}
-                >
-                  ×
-                </button>
-              )}
-            </span>
-            <span style={{ fontWeight: "bold", paddingRight: "2px" }}>
-              {Number(srv.total || 0).toFixed(2)}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => updateItemField(i, "mktPrice", e.target.value)}
+                  onKeyDown={(e) => handleTableKeyDown(e, i, "mktPrice")}
+                  style={{
+                    width: "100%",
+                    textAlign: "center",
+                    padding: "4px",
+                    background: "transparent",
+                    color: isDarkMode ? "#fff" : "#000",
+                    border: "none",
+                    outline: "none",
+                    fontSize: "15px",
+                  }}
+                />
+              </>
+            )}
+
+            {/* අපේ මිල (Our Price) Input එක - .toFixed(2) යොදා ඇත */}
+            <input
+              type="text"
+              inputMode="decimal"
+              value={
+                item.ourPrice !== undefined && item.ourPrice !== "" && !isNaN(item.ourPrice)
+                  ? Number(item.ourPrice).toFixed(2)
+                  : item.ourPrice || ""
+              }
+              ref={(el) => {
+                if (!inputRefs.current[i]) inputRefs.current[i] = {};
+                inputRefs.current[i].ourPrice = el;
+              }}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => updateItemField(i, "ourPrice", e.target.value)}
+              onKeyDown={(e) => handleTableKeyDown(e, i, "ourPrice")}
+              style={{
+                width: "100%",
+                textAlign: "right",
+                padding: "4px",
+                background: "transparent",
+                color: isDarkMode ? "#fff" : "#000",
+                border: "none",
+                outline: "none",
+                fontSize: "15px",
+                transform: "translateX(12px)",
+              }}
+            />
+
+            {/* එකතුව (Total) */}
+            <span
+              style={{
+                fontWeight: "bold",
+                textAlign: "right",
+                fontSize: "15px",
+                display: "inline-block",
+                transform: "translateX(20px)",
+              }}
+            >
+              {((parseFloat(item.ourPrice) || 0) * (parseFloat(item.qty) || 0)).toFixed(2)}
             </span>
           </div>
-        ))}
-      </td>
-    </tr>
-  )}
-</tbody>
-          </table>
+        </td>
+      </tr>
+    ))}
+
+    {serviceItems.length > 0 && (
+      <tr>
+        <td colSpan="4" style={{ paddingTop: "8px" }}>
+          <div
+            style={{
+              textAlign: "center",
+              fontWeight: "bold",
+              fontSize: "15px",
+              marginBottom: "6px",
+            }}
+          >
+            {lang === "si" ? "----සේවා සැපයිම----" : "----Services----"}
+          </div>
+          {serviceItems.map((srv, idx) => (
+            <div
+              key={`${srv.id || "srv"}-${idx}`}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "4px 2px",
+                fontSize: "15px",
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                <span>{srv.name}</span>
+                {!searchedBill && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setServiceItems((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    title="Remove Service"
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "#e74c3c",
+                      cursor: "pointer",
+                      fontSize: "15px",
+                      fontWeight: "bold",
+                      padding: "0 4px",
+                    }}
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+              <span style={{ fontWeight: "bold", paddingRight: "2px" }}>
+                {Number(srv.total || 0).toFixed(2)}
+              </span>
+            </div>
+          ))}
+        </td>
+      </tr>
+    )}
+  </tbody>
+</table>
 
           {/*  මුළු එකතුව, ගෙවූ මුදල සහ ඉතිරි මුදල් පෙන්වන පහළ කොටස */}
           <div

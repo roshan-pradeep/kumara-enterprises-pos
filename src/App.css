@@ -1,5 +1,5 @@
 /* ==========================================
-   1. Theme Variables (Dark & Light Mode)
+1. Theme Variables (Dark & Light Mode)
    ========================================== */
 .dark-theme {
   --bg-main: #1a1a1a;
@@ -32,7 +32,7 @@
 }
 
 /* ==========================================
-   2. Main Layout (Responsive for Desktop & Mobile)
+2. Main Layout (Responsive for Desktop & Mobile)
    ========================================== */
 .app-container {
   display: flex;
@@ -62,7 +62,7 @@
 }
 
 /* ==========================================
-   3. Login Overlay & Blur Effect
+3. Login Overlay & Blur Effect
    ========================================== */
 .login-overlay {
   position: fixed;
@@ -127,7 +127,7 @@
 }
 
 /* ==========================================
-   4. Settings Page Styling
+4. Settings Page Styling
    ========================================== */
 .settings-page {
   padding: 30px;
@@ -178,7 +178,7 @@
 }
 
 /* ==========================================
-   5. කවුන්ටර් (Counter) මූලික හැඩගැන්වීම් සහ අන්තර්ක්‍රියා
+5. කවුන්ටර් (Counter) මූලික හැඩගැන්වීම් සහ අන්තර්ක්‍රියා
    ========================================== */
 .counter {
   font-size: 16px;
@@ -201,7 +201,7 @@
 }
 
 /* ==========================================
-   6. හීරෝ (Hero) කොටසේ මූලික සැකසුම්
+6. හීරෝ (Hero) කොටසේ මූලික සැකසුම්
    ========================================== */
 .hero {
   position: relative;
@@ -244,7 +244,7 @@
 }
 
 /* ==========================================
-   7. මධ්‍යම ප්‍රදේශයේ (Center) Flexbox සැකසුම්
+7. මධ්‍යම ප්‍රදේශයේ (Center) Flexbox සැකසුම්
    ========================================== */
 #center {
   display: flex;
@@ -265,7 +265,7 @@
 }
 
 /* ==========================================
-   8. ඊළඟ පියවර (Next Steps) කොටස
+8. ඊළඟ පියවර (Next Steps) කොටස
    ========================================== */
 #next-steps {
   display: flex;
@@ -301,7 +301,7 @@
 }
 
 /* ==========================================
-   9. ඩොකියුමන්ට්ස් (Docs) කොටස
+9. ඩොකියුමන්ට්ස් (Docs) කොටස
    ========================================== */
 #docs {
   border-right: 1px solid var(--border);
@@ -315,7 +315,7 @@
 }
 
 /* ==========================================
-   10. ඊළඟ පියවර තුළ ඇති ලැයිස්තු (Lists & Links)
+10. ඊළඟ පියවර තුළ ඇති ලැයිස්තු (Lists & Links)
    ========================================== */
 #next-steps ul {
   list-style: none;
@@ -372,7 +372,7 @@
 }
 
 /* ==========================================
-   11. ස්පේසර් (Spacer) සහ ටික්ස් (Ticks) කොටස්
+11. ස්පේසර් (Spacer) සහ ටික්ස් (Ticks) කොටස්
    ========================================== */
 #spacer {
   height: 88px;
@@ -409,10 +409,7 @@
 .ticks::after {
   right: 0;
   border-right-color: var(--border);
-  
 }
-
-
 
 /* Screen එකේ පෙනෙන විදිහ item count eka*/
 .item-count-box {
@@ -439,10 +436,7 @@
   }
 }
 
-
-
-
- /* bill eka print wena widiha hadana thana */
+/* bill eka print wena widiha hadana thana */
 @media print {
   /* සියලුම වර්ණ සහ ප්‍රින්ට් සැකසුම් ස්ථාවර කිරීම */
   * {
@@ -484,7 +478,7 @@
     width: 80mm !important;
     max-width: 80mm !important;
     margin: 0 !important;
-    padding: 2mm !important;
+    padding: 2mm 0.5mm 2mm 2mm !important;
     box-sizing: border-box !important;
     border: none !important;
     box-shadow: none !important;
@@ -495,6 +489,16 @@
     page-break-after: avoid !important;
     page-break-before: avoid !important;
     page-break-inside: avoid !important;
+    overflow: visible !important;
+  }
+
+  .receipt-box table,
+  .receipt-box table thead,
+  .receipt-box table tbody,
+  .receipt-box table tr,
+  .receipt-box table td,
+  .receipt-box table th {
+    overflow: visible !important;
   }
 
   /* Table පෑඩින් ඉවත් කිරීම */
@@ -515,43 +519,60 @@
   .receipt-box table {
     width: 100% !important;
     border-collapse: collapse !important;
+    padding-right: 0 !important;
+    margin-right: 0 !important;
   }
 
   .receipt-box table thead tr {
     display: grid !important;
-    grid-template-columns: 45px 1fr 1fr 75px !important;
+    grid-template-columns: 45px 1fr 70px 56px !important;
     align-items: center !important;
+    overflow: visible !important;
   }
 
   .receipt-box table th {
     font-family: 'Noto Sans Sinhala', 'Courier New', Courier, monospace !important;
-    font-size: 15px !important;
+    font-size: 14px !important;
     padding: 2px 0 !important;
     white-space: nowrap !important;
+    overflow: visible !important;
   }
 
-  /* "සඳහන් මිල" (2 වෙනි Header Column එක) දකුණට තල්ලු කිරීම */
-  .receipt-box table th:nth-child(2) {
-    padding-left: 12px !important;
+  /* "මිල" (3 වෙනි th) - 280.00 column එකට කෙළින් */
+ .receipt-box table thead th:nth-child(3) {
+    text-align: right !important;
+    padding-right: 6px !important;
+    transform: translateX(-35px) !important;
   }
 
-  /* "එකතුව" (4 වෙනි Header Column එක) වමට ගෙන යාම සඳහා */
-  .receipt-box table th:nth-child(4) {
-    padding-right: 12px !important;
+  .receipt-box table thead th:nth-child(3) span {
+    transform: translateX(0px) !important;
   }
 
-  /* 2. Item Rows (Grid) එකේ උඩ Margin/Gap අඩු කර නම ළඟටම ගැනීම */
+  /* "එකතුව" (4 වෙනි th) - දකුණු කෙළවරේ 280.00 / 3780.00 එක්ක කෙළින් */
+  .receipt-box table thead th:nth-child(4) {
+    text-align: right !important;
+    padding-right: 0px !important;
+    transform: none !important;
+  }
+
+  .receipt-box table thead th:nth-child(4) span {
+    transform: translateX(48px) !important;
+  }
+
+  /* 2. Item Rows (Grid) */
   .receipt-box table tbody div[style*="display: grid"],
   .receipt-box table tbody div[style*="display:grid"] {
     display: grid !important;
-    grid-template-columns: 45px 1fr 1fr 75px !important;
+    grid-template-columns: 45px 1fr 70px 56px !important;
     gap: 0px !important;
     margin-top: 0px !important;
     padding-top: 0px !important;
     align-items: center !important;
+    overflow: visible !important;
   }
 
-  /* Input Boxes Styling - ප්‍රමාණය සහ මිලගණන් සඳහා 'Courier New' ෆොන්ට් එක යෙදීම */
+  /* Input Boxes Styling */
   .receipt-box table input {
     font-family: 'Courier New', Courier, monospace !important;
     font-size: 13px !important;
@@ -568,20 +589,46 @@
     appearance: none !important;
   }
 
-  /* අන්තිම Total Column එක (Span එක) - 'Courier New' ෆොන්ට් එක යෙදීම */
+  /* "මිල" අගය - තිබුණු තැනම */
+  .receipt-box table tbody div[style*="display: grid"] > input:nth-of-type(2),
+  .receipt-box table tbody div[style*="display:grid"] > input:nth-of-type(2) {
+    text-align: right !important;
+    padding-right: 6px !important;
+    transform: translateX(0px) !important;
+  }
+
+  /* "එකතුව" අගය - දකුණු කෙළවරටම */
   .receipt-box table tbody span[style*="text-align: right"],
   .receipt-box table tbody span[style*="textAlign: right"] {
     font-family: 'Courier New', Courier, monospace !important;
     font-size: 13px !important;
+    font-weight: bold !important;
     white-space: nowrap !important;
     text-align: right !important;
+    padding-right: 0px !important;
     display: block !important;
     width: 100% !important;
+    transform: translateX(50px) !important;
   }
 
   /* Delete 'x' Button එක ප්‍රින්ට් එකෙන් ඉවත් කිරීම */
   .receipt-box button {
     display: none !important;
+  }
+
+  .receipt-box table thead th:last-child {
+    transform: translateX(55px) !important;
+  }
+
+  .receipt-box table thead th:nth-child(2) {
+    transform: translateX(-30px) !important;
+  }
+
+  /* අමතර කොටස් (Spare Parts) රතු රවුම් තැන් වලට සේවා සැපයීමේ (1500.00) size එක */
+  .receipt-box table tbody input,
+  .receipt-box table tbody span[style*="text-align: right"],
+  .receipt-box table tbody span[style*="textAlign: right"] {
+    font-size: 15px !important;
   }
 }
 
@@ -620,6 +667,4 @@
   font-weight: 600 !important;
   outline: none !important;
   transition: box-shadow 0.15s ease, border-color 0.15s ease !important;
-
 }
-
