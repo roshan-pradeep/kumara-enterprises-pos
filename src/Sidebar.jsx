@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext';
 import './Sidebar.css';
 
@@ -7,6 +7,7 @@ export default function Sidebar() {
   const { user, logout } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Global keyboard shortcuts (Ctrl + Function keys) for sidebar navigation
   useEffect(() => {
@@ -58,6 +59,8 @@ export default function Sidebar() {
     }
   };
 
+  const isBarcodeActive = location.pathname === '/barcode';
+
   return (
     <>
       {/* ෆෝන් එකේ පමණක් පෙන්වන උඩින් ඇති 'MENU' බටන් එක */}
@@ -100,6 +103,23 @@ export default function Sidebar() {
               }}
             >
               SERVICE
+            </Link>
+          </li>
+
+          {/* Barcode Generator / Manager */}
+          <li>
+            <Link
+              to="/barcode"
+              className="nav-link btn-barcode"
+              onClick={handleLinkClick}
+              style={{
+                backgroundColor: isBarcodeActive ? '#b91c1c' : '#991b1b',
+                color: '#ffffff',
+                fontWeight: 'bold',
+                textAlign: 'center',
+              }}
+            >
+              BARCODE
             </Link>
           </li>
           

@@ -24,6 +24,7 @@ import Customers from './Customers';
 import CreditBook from './CreditBook';
 import Services from './Services';
 import AddService from './AddService';
+import BarcodeManager from './BarcodeManager'; // අලුතින් හැදූ BarcodeManager පේජ් එක
 
 import './App.css';
 
@@ -61,6 +62,7 @@ function AppContent() {
           <Route path="/credit-book" element={<CreditBook />} />
           <Route path="/service" element={<Services />} />
           <Route path="/add-service" element={<AddService />} />
+          <Route path="/barcode" element={<BarcodeManager />} />
           
           <Route path="*" element={<Navigate to="/dashboard" />} />
         </Routes>
