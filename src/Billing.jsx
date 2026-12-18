@@ -352,58 +352,112 @@ showRoundAlert("success", "බිල්පත නැවත ලබාගන්න
   }, [cart, serviceItems]);
   
 
+// කලින් ගැසූ බිල් සෙවීම
+const handleBillSearch = async () => {
+  if (!searchBillNo) {
+    showRoundAlert(
+      "warning",
+      lang === "si"
+        ? "කරුණාකර බිල් අංකයක් ඇතුළත් කරන්න!"
+        : "Please enter a bill number!"
+    );
+    return;
+  }
+  try {
+    const q = query(
+      collection(db, "bills"),
+      where("bill_no", "==", parseInt(searchBillNo, 10))
+    );
+    const querySnapshot = await getDocs(q);
 
- // කලින් ගැසූ බිල් සෙවීම
-  const handleBillSearch = async () => {
-    if (!searchBillNo) {
-      showRoundAlert(
-        "warning",
-        lang === "si"
-          ? "කරුණාකර බිල් අංකයක් ඇතුළත් කරන්න!"
-          : "Please enter a bill number!"
-      );
-      return;
-    }
-    try {
-      const q = query(collection(db, "bills"), where("bill_no", "==", parseInt(searchBillNo, 10)));
-      const querySnapshot = await getDocs(q);
-      
-      if (!querySnapshot.empty) {
-        const billData = querySnapshot.docs[0].data();
-        setCart(billData.items || []);
-        setBillNo(billData.bill_no);
-        setPaymentMethod(billData.paymentType || "Cash");
-        setPayment({ 
-          cash: billData.total || 0, 
-          cardType: billData.cardDetails?.type || "Credit",
-          bankName: billData.cardDetails?.bank || "",
-          cardLast4: billData.cardDetails?.last4 || ""
-        });
-        
-        setSearchedBillData(billData); // බිල් එකේ මුල් ඩේටා (දිනය, වෙලාව ආදී සියල්ල) මෙතැනට දාන්න
-        setSearchedBill(true);         // බිල් එකක් සර්ච් කළ බවට True කරන්න
-        
-        setSearchMode(false);
-        setSearchBillNo("");
-        setSearchFocusStep(0);
-      } else {
-        showRoundAlert(
-          "error",
-          lang === "si" ? "එම බිල් අංකය හමු නොවීය!" : "Bill not found!"
+    if (!querySnapshot.empty) {
+      const billData = querySnapshot.docs[0].data();
+
+      const billTotal = Number(billData.total ?? billData.total_amount ?? 0);
+      const creditAmt = Number(billData.credit_amount ?? billData.creditAmount ?? 0);
+      const savedCash = Number(billData.cash_given ?? billData.cashGiven ?? 0);
+
+      // Full pay කරපු බිල් එකක් නම් (creditAmt === 0), cash එක billTotal විදිහට තියන්න
+      const effectiveCash =
+        creditAmt > 0
+          ? savedCash
+          : savedCash >= billTotal
+          ? savedCash
+          : billTotal;
+
+      const phoneVal =
+        billData.customerPhone ||
+        billData.customer_phone ||
+        billData.phone ||
+        billData.customer_id ||
+        "";
+
+      setCart(billData.items || []);
+      setServiceItems(billData.serviceItems || billData.services || []);
+
+      if (typeof setCustomerPhone === "function") {
+        setCustomerPhone(phoneVal);
+      }
+
+      if (typeof setPointsEarned === "function") {
+        setPointsEarned(
+          Number(billData.pointsEarned ?? billData.points_earned ?? 0)
         );
       }
-    } catch (error) {
-      console.error("Error searching bill:", error);
+      if (typeof setCustomerPoints === "function") {
+        setCustomerPoints(
+          Number(
+            billData.totalPoints ??
+              billData.total_points ??
+              billData.customerPoints ??
+              0
+          )
+        );
+      }
+
+      setBillNo(billData.bill_no);
+      setPaymentMethod(billData.paymentType || "Cash");
+      setPayment({
+        cash: effectiveCash,
+        cardType: billData.cardDetails?.type || "Credit",
+        bankName: billData.cardDetails?.bank || "",
+        cardLast4: billData.cardDetails?.last4 || "",
+      });
+
+      // Credit summary එකත් searched bill එකට අනුව reset/set කරන්න
+      if (typeof setReceiptBillCredit === "function") {
+        setReceiptBillCredit(creditAmt);
+      }
+      if (typeof setShowReceiptCreditSummary === "function") {
+        setShowReceiptCreditSummary(creditAmt > 0);
+      }
+
+      setSearchedBillData({
+        ...billData,
+        customerPhone: phoneVal,
+        cash_given: effectiveCash,
+      });
+      setSearchedBill(true);
+
+      setSearchMode(false);
+      setSearchBillNo("");
+      setSearchFocusStep(0);
+    } else {
       showRoundAlert(
         "error",
-        lang === "si"
-          ? "බිල්පත සෙවීමේදී දෝෂයක් ඇති විය!"
-          : "Error searching bill!"
+        lang === "si" ? "එම බිල් අංකය හමු නොවීය!" : "Bill not found!"
       );
     }
-  };
-    
-
+  } catch (error) {
+    console.error("Error searching bill:", error);
+    showRoundAlert(
+      "error",
+      lang === "si"
+        ? "බිල්පත සෙවීමේදී දෝෂයක් ඇති විය!"
+        : "Error searching bill!"
+    );
+  }
+};
      
 
   // අයිටමයක් ඉවත් කිරීම
@@ -824,11 +878,15 @@ const persistBillAndCredit = useCallback(
       ),
     }));
 
-    const billData = {
+   const billData = {
       bill_no: billNo,
       date: date,
       time: time,
       items: processedCartItems,
+      serviceItems: serviceItems || [],
+      customerPhone: customerPhone || "",
+      customer_phone: customerPhone || "",
+      pointsEarned: customerPhone ? Math.floor(finalBillTotal / 1000) : 0,
       subtotal: currentSubtotal,
       total: finalBillTotal,
       cash_given: cashGivenNum,
@@ -992,7 +1050,20 @@ if (customerPhone) {
         const currentYear = new Date().getFullYear().toString();
         const formattedDate = new Date().toISOString().split("T")[0];
 
-        const earnedPoints = Math.floor(finalBillTotal / 1000);
+        const servicesTotal = (serviceItems || []).reduce(
+          (sum, s) =>
+            sum +
+            Number(s.price ?? s.amount ?? s.total ?? s.rate ?? s.charge ?? 0),
+          0
+        );
+
+        const combinedSubtotal = Number(currentSubtotal || 0) + servicesTotal;
+        const pointsBaseTotal =
+          Number(finalBillTotal || 0) >= combinedSubtotal
+            ? Number(finalBillTotal || 0)
+            : Math.max(0, combinedSubtotal - Number(redeemedDiscount || 0));
+
+        const earnedPoints = Math.floor(Math.max(0, pointsBaseTotal) / 1000);
         const pointsRedeemedCount =
           parseInt(redeemPointsInput) ||
           (redeemedDiscount > 0 ? redeemedDiscount : 0);
@@ -1072,15 +1143,18 @@ if (customerPhone) {
           1500
         );
 
-      await withTimeout(
+        await withTimeout(
           addDoc(collection(db, "sales"), {
             bill_no: billNo,
             customer_phone: customerPhone,
             vehicle_no: cleanVehicleNo || null,
             vehicleNo: cleanVehicleNo || null,
             items: processedCartItems,
-            total_amount: finalBillTotal,
-            subtotal: currentSubtotal,
+            serviceItems: serviceItems || [],
+            services_total: servicesTotal,
+            items_subtotal: Number(currentSubtotal || 0),
+            total_amount: pointsBaseTotal,
+            subtotal: combinedSubtotal,
             points_discount: redeemedDiscount,
             points_redeemed: pointsRedeemedCount,
             points_earned: earnedPoints,
@@ -1090,7 +1164,6 @@ if (customerPhone) {
           1500
         );
       }
-
 
       // 🌟 Receipt state render වූ පසු print කරන්න (cart / phone reset වීමට කලින්)
       if (shouldPrint) {
@@ -1885,11 +1958,11 @@ useEffect(() => {
           </span>
         </div>
 
-        {phoneToDisplay && (
+        {(phoneToDisplay || searchedBillData?.customerPhone || searchedBillData?.customer_phone || searchedBillData?.phone) && (
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: vehicleToDisplay ? "4px" : "0px" }}>
             <span>
               {lang === "si" ? "පාරිභෝගික අංකය:" : "Loyalty Phone:"}{" "}
-              <b>{phoneToDisplay}</b>
+              <b>{phoneToDisplay || searchedBillData?.customerPhone || searchedBillData?.customer_phone || searchedBillData?.phone}</b>
             </span>
           </div>
         )}
@@ -1906,7 +1979,6 @@ useEffect(() => {
     );
   })()}
 </div>
-
 
 
       {/* බිල් අයිටම් එකතු කරන සහ පෙන්වන මේසය (Table) */}
