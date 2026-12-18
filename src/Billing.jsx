@@ -334,22 +334,26 @@ showRoundAlert("success", "බිල්පත නැවත ලබාගන්න
   }, []);
   
 
-  
-  // ඊළඟ බිල්පතට යාම හෝ පේමන්ට් මොඩල් එක විවෘත කිරීම
+ // ඊළඟ බිල්පතට යාම හෝ පේමන්ට් මොඩල් එක විවෘත කිරීම
   const handleNextBill = useCallback(() => {
-    // කාට් එකත් සේවා ලැයිස්තුවත් දෙකම හිස් නම් ඉදිරියට යෑම වළක්වයි
-    if (cart.length === 0 && serviceItems.length === 0) {
+    const hasItems = Array.isArray(cart) && cart.length > 0;
+    const hasServices = Array.isArray(serviceItems) && serviceItems.length > 0;
+
+    // අමතර කොටස් (cart) සහ සේවා සැපයීම (serviceItems) දෙකම හිස් නම් පමණක් නවත්වයි
+    if (!hasItems && !hasServices) {
       showRoundAlert(
         "warning",
-        "කරුණාකර මුලින්ම බිල්පතට අයිතම (Items) හෝ සේවා (Services) එකතු කරන්න!"
+        lang === "si"
+          ? "කරුණාකර මුලින්ම බිල්පතට අයිතම (Items) හෝ සේවා (Services) එකතු කරන්න!"
+          : "Please add at least one item or service to the bill first!"
       );
-      return; // ඉදිරියට යෑම සම්පූර්ණයෙන්ම නවත්වයි
+      return;
     }
 
-    // items හෝ services තියෙනවා නම්, පේමන්ට් මොඩල් එක (Cash/Card තෝරන එක) ඕපන් කරයි
+    // දෙකෙන් එකක් හෝ දෙකම තියෙනවා නම් පේමන්ට් මොඩල් එක විවෘත කරයි
     setShowModal(true);
     setModalStep(-1);
-  }, [cart, serviceItems]);
+  }, [cart, serviceItems, lang]);
   
 
 // කලින් ගැසූ බිල් සෙවීම
@@ -1690,7 +1694,23 @@ if (showModal) {
     return () => {
       window.removeEventListener("keydown", handleGlobalKeyDown);
     };
-  }, [showModal, modalStep, paymentMethod, showBankDropdown, bankSelectedIndex, cart, lang, clearBill, finishBilling, yesNoSelection, searchMode, searchFocusStep]);
+  }, [
+    showModal,
+    modalStep,
+    paymentMethod,
+    showBankDropdown,
+    bankSelectedIndex,
+    cart,
+    serviceItems,
+    lang,
+    clearBill,
+    finishBilling,
+    yesNoSelection,
+    searchMode,
+    searchFocusStep,
+    searchedBill,
+    handleNextBill,
+  ]);
 
 
 
@@ -2272,7 +2292,7 @@ useEffect(() => {
               </>
             )}
 
-            {/* පාරිභෝගිකයාට ඉතිරි වූ මුළු ලාභය පෙන්වීම */}
+           {/* පාරිභෝගිකයාට ඉතිරි වූ මුළු ලාභය පෙන්වීම */}
             {SHOW_MRP_AND_SAVINGS && totalSavings > 0 && (
               <div
                 style={{
@@ -2299,23 +2319,23 @@ useEffect(() => {
               </div>
             )}
 
-           {(cart.length > 0 || serviceItems.length > 0) && (
-  <div
-    style={{
-      margin: "10px 0",
-      padding: "6px",
-      border: `1px solid ${isDarkMode ? "#555" : "#000"}`,
-      textAlign: "center",
-      fontSize: "16px",
-      fontWeight: "bold",
-      background: isDarkMode ? "#2c2c2c" : "#fff",
-    }}
-  >
-    {lang === "si"
-      ? `භාණ්ඩ ගණන : ${cart.length}`
-      : `Total Items: ${cart.length}`}
-  </div>
-)}
+            {cart.length > 0 && (
+              <div
+                style={{
+                  margin: "10px 0",
+                  padding: "6px",
+                  border: `1px solid ${isDarkMode ? "#555" : "#000"}`,
+                  textAlign: "center",
+                  fontSize: "16px",
+                  fontWeight: "bold",
+                  background: isDarkMode ? "#2c2c2c" : "#fff",
+                }}
+              >
+                {lang === "si"
+                  ? `භාණ්ඩ ගණන : ${cart.length}`
+                  : `Total Items: ${cart.length}`}
+              </div>
+            )}
            
 
             {/* ========================================== */}
