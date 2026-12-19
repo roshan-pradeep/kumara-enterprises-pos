@@ -358,7 +358,7 @@ function AddService() {
     <div className="main-container">
       <div className="content-wrapper">
         <div className="header-row">
-          <h1 className="store-title">Chinthaka Motors</h1>
+          <h1 className="store-title">Kumara Enterprises</h1>
           <button
             type="button"
             onClick={toggleLanguage}

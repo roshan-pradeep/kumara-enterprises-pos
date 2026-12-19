@@ -59,7 +59,7 @@ export default function Login() {
   return (
     <div className="login-overlay">
       <div className="login-card">
-        <h2>Chinthaka Motors - Login</h2>
+        <h2>Kumara Enterprises - Login</h2>
         <form onSubmit={handleLogin}>
           <input
             type="text"

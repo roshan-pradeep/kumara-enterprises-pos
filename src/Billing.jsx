@@ -1924,13 +1924,13 @@ useEffect(() => {
 
     <h2 style={{ fontFamily: "'Noto Sans Sinhala', sans-serif", fontSize: "30px", lineHeight: "1.2", whiteSpace: "nowrap", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
   {lang === "si"
-    ? "\u0da0\u0dd2\u0db1\u0dca\u0dad\u0d9a \u0db8\u0ddd\u0da7\u0dbb\u0dca\u0dc3\u0dca"
-    : "Chinthaka Motors"}
+    ? "\u0d9a\u0dd4\u0db8\u0dcf\u0dbb \u0d91\u0db1\u0dca\u0da7\u0dbb\u0dca\u0db4\u0dca\u200d\u0dbb\u0dba\u0dd2\u0dc3\u0dc3\u0dca"
+    : "Kumara Enterprises"}
 </h2>
     <p style={{ fontFamily: "'Noto Sans Sinhala', sans-serif", fontSize: "16px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
       {lang === "si" ? "මිරිස්වත්ත, බෙන්තොට" : "Miriswatta, Bentota."}<br />
-      034-2271099<br />
-      <b>{lang === "si" ? "ඔබේ විශ්වාසය අපේ වගකීමයි" : "Your trust is our responsibility."}</b>
+      077-4231250<br />
+      
     </p>
   </div>
 

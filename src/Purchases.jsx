@@ -690,7 +690,7 @@ export default function Purchases() {
                 color: "#000",
               }}
             >
-              Chinthaka Motors
+              Kumara Enterprises
             </h2>
 
             <form onSubmit={handleSave}>
