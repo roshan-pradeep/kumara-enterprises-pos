@@ -234,13 +234,13 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     }
   };
 
-  // 50mm x 25mm sticker grid එක අලුත් popup window එකකින් print කිරීම (popup block වුණොත් fallback print)
+  // 80mm thermal roll sticker print (popup block වුණොත් fallback portal print)
   const triggerStickerPrint = (item, copies = 1) => {
     const safeCount = Math.max(1, Math.min(200, Number(copies) || 1));
     setPrintModalItem(null);
     setSelectedCard(null);
 
-    const printWin = window.open("", "_blank", "width=900,height=700");
+    const printWin = window.open("", "_blank", "width=460,height=740");
     if (!printWin) {
       setPrintTarget({ item, copies: safeCount });
       const handleAfterPrint = () => {
@@ -252,7 +252,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
       return;
     }
 
-    // Sinhala Name + English Name + Price තුනම 50mm x 25mm sticker එකේ පෙන්වීම
     const labelsHtml = Array.from({ length: safeCount })
       .map(
         () => `
@@ -280,16 +279,17 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
       <html>
         <head>
           <meta charset="utf-8" />
-          <title>Barcode Labels</title>
+          <title>Barcode Labels (80mm)</title>
           <style>
             @page {
-              size: A4 portrait; /* Sticker roll printer නම් '50mm 25mm' ලෙස මාරු කරන්න */
-              margin: 5mm;
+              size: 80mm auto;
+              margin: 1.5mm 2mm;
             }
             * { box-sizing: border-box; }
             body {
               margin: 0;
               padding: 0;
+              width: 76mm;
               background: #fff;
               color: #000;
               font-family: Arial, sans-serif;
@@ -297,15 +297,16 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
               print-color-adjust: exact;
             }
             .grid {
-              display: grid;
-              grid-template-columns: repeat(4, 50mm);
+              display: flex;
+              flex-direction: column;
               gap: 2mm;
+              width: 100%;
             }
             .sticker-label {
-              width: 50mm;
-              height: 25mm;
-              padding: 1mm 1.8mm;
-              border: 0.3mm dashed #6b7280; /* Roll එකේ cut line අවශ්‍ය නැත්නම් border: none කරන්න */
+              width: 76mm;
+              min-height: 25mm;
+              padding: 1.5mm 2.5mm;
+              border: 0.3mm dashed #6b7280; /* Roll cut line අවශ්‍ය නැත්නම් border: none කරන්න */
               display: flex;
               flex-direction: column;
               justify-content: space-between;
@@ -314,64 +315,65 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
               page-break-inside: avoid;
             }
             .model {
-              font-size: 8.5px;
+              font-size: 9.5px;
               font-weight: 700;
               text-align: center;
               white-space: nowrap;
               overflow: hidden;
               text-overflow: ellipsis;
-              line-height: 1.1;
+              line-height: 1.15;
             }
             .barcode-box {
               text-align: center;
             }
             .bars {
-              height: 8.5mm;
+              height: 9.5mm;
               background: repeating-linear-gradient(
                 90deg,
                 #000 0px,
-                #000 1.5px,
-                transparent 1.5px,
-                transparent 3px,
-                #000 3px,
-                #000 4px,
-                transparent 4px,
-                transparent 6.5px
+                #000 1.6px,
+                transparent 1.6px,
+                transparent 3.2px,
+                #000 3.2px,
+                #000 4.4px,
+                transparent 4.4px,
+                transparent 7px
               );
             }
             .code {
-              font-size: 7.5px;
+              font-size: 8.5px;
               font-weight: 700;
-              letter-spacing: 0.8px;
-              margin-top: 0.4mm;
+              letter-spacing: 1.2px;
+              margin-top: 0.6mm;
               line-height: 1.1;
             }
             .meta {
               display: flex;
               justify-content: space-between;
               align-items: flex-end;
-              gap: 3px;
-              line-height: 1.1;
+              gap: 4px;
+              line-height: 1.15;
+              margin-top: 0.6mm;
             }
             .names {
               min-width: 0;
               flex: 1;
             }
             .si {
-              font-size: 7px;
+              font-size: 8px;
               font-weight: 700;
               white-space: nowrap;
               overflow: hidden;
               text-overflow: ellipsis;
             }
             .en {
-              font-size: 7px;
+              font-size: 7.5px;
               white-space: nowrap;
               overflow: hidden;
               text-overflow: ellipsis;
             }
             .price {
-              font-size: 7.5px;
+              font-size: 8.5px;
               white-space: nowrap;
             }
           </style>
@@ -393,7 +395,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
 
   return (
     <div style={{ padding: "24px", background: "#f8fafc", minHeight: "100%" }}>
-      {/* Fallback Print CSS (popup block වුණොත් පමණක් භාවිතා වේ) */}
+      {/* Fallback Print CSS (80mm thermal roll) */}
       <style>{`
         .barcode-print-area {
           display: none;
@@ -401,13 +403,13 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
 
         @media print {
           @page {
-            size: A4 portrait;
-            margin: 5mm;
+            size: 80mm auto;
+            margin: 1.5mm 2mm;
           }
 
           html,
           body {
-            width: 100%;
+            width: 80mm;
             height: auto;
             margin: 0 !important;
             padding: 0 !important;
@@ -426,19 +428,19 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
           }
 
           .barcode-print-area {
-            display: grid !important;
-            grid-template-columns: repeat(4, 50mm);
+            display: flex !important;
+            flex-direction: column;
             gap: 2mm;
-            width: 100%;
+            width: 76mm;
             position: static !important;
             background: #fff !important;
             color: #000 !important;
           }
 
           .sticker-label {
-            width: 50mm;
-            height: 25mm;
-            padding: 1.5mm 2mm;
+            width: 76mm;
+            min-height: 25mm;
+            padding: 1.5mm 2.5mm;
             box-sizing: border-box;
             border: 0.3mm dashed #6b7280;
             display: flex;
@@ -533,7 +535,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         (Saved barcodes — Print / Edit / Delete සඳහා කොටුවක් click කරන්න)
       </div>
 
-      {/* 4-Column Grid ("2" image style) */}
+      {/* 4-Column Grid */}
       <div
         style={{
           display: "grid",
@@ -570,10 +572,9 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
                 flexDirection: "column",
                 justifyContent: "space-between",
                 gap: "8px",
-                color: "#111827", // Card එකේ සියලුම text black කරයි
+                color: "#111827",
               }}
             >
-              {/* #1 සහ Model Number එක මැදට (center) */}
               <div
                 style={{
                   display: "flex",
@@ -593,7 +594,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
 
               <BarcodeBars value={item.barcode} height={42} />
 
-              {/* Sinhala Name, English Name සහ Price මැදට */}
               <div
                 style={{
                   fontSize: "12px",
@@ -619,7 +619,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         )}
       </div>
 
-      {/* Card Click Menu: Print / Edit / Delete */}
+      {/* Card Click Menu */}
       {selectedCard && (
         <div
           onClick={() => setSelectedCard(null)}
@@ -680,7 +680,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         </div>
       )}
 
-      {/* Generate / Edit Modal ("4" layout + Save / Delete menu) */}
+      {/* Generate / Edit Modal */}
       {showFormModal && (
         <div
           onClick={() => setShowFormModal(false)}
@@ -756,7 +756,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
               </button>
             </form>
 
-            {/* "4" Preview Card + Save / Delete menu */}
             {draftBarcode && (
               <div style={{ marginTop: "18px" }}>
                 <div
@@ -830,7 +829,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         </div>
       )}
 
-      {/* Sticker Copies Modal (50mm x 25mm) */}
+      {/* Sticker Copies Modal (80mm Roll) */}
       {printModalItem && (
         <div
           onClick={() => setPrintModalItem(null)}
@@ -856,7 +855,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
               gap: "12px",
             }}
           >
-            <h4 style={{ margin: 0 }}>Print Stickers (50mm × 25mm)</h4>
+            <h4 style={{ margin: 0 }}>Print Stickers (80mm Roll)</h4>
             <div style={{ fontSize: "13px", fontWeight: 700 }}>{printModalItem.barcode}</div>
             <input
               type="number"
@@ -881,7 +880,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
                   cursor: "pointer",
                 }}
               >
-                Print Grid
+                Print Roll
               </button>
               <button
                 type="button"
@@ -901,7 +900,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         </div>
       )}
 
-      {/* Portal Fallback Print Grid (50mm x 25mm labels) */}
+      {/* Portal Fallback Print Grid (80mm Roll) */}
       {printTarget &&
         createPortal(
           <div ref={printRef} className="barcode-print-area barcode-print-portal">
@@ -909,7 +908,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
               <div key={i} className="sticker-label">
                 <div
                   style={{
-                    fontSize: "8.5px",
+                    fontSize: "9.5px",
                     fontWeight: 700,
                     textAlign: "center",
                     whiteSpace: "nowrap",
@@ -920,13 +919,13 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
                 >
                   {printTarget.item.modelNumber || printTarget.item.nameEnglish}
                 </div>
-                <BarcodeBars value={printTarget.item.barcode} height={24} />
+                <BarcodeBars value={printTarget.item.barcode} height={28} />
                 <div
                   style={{
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "flex-end",
-                    fontSize: "8px",
+                    fontSize: "8.5px",
                     gap: "4px",
                     color: "#000",
                   }}

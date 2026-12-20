@@ -9,7 +9,7 @@ export default function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Global keyboard shortcuts (Ctrl + Function keys) for sidebar navigation
+  // Global keyboard shortcuts (Ctrl + Function keys / Ctrl+J) for sidebar navigation
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.ctrlKey || e.metaKey) {
@@ -41,6 +41,10 @@ export default function Sidebar() {
           e.preventDefault();
           navigate('/customers'); // 🌟 Customers / Loyalty Page route eka [Ctrl+F10]
         }
+        else if (e.key.toLowerCase() === 'j') {
+          e.preventDefault();
+          navigate('/job-cards'); // 🔧 Job Card Manager route eka [Ctrl+J]
+        }
       }
     };
 
@@ -60,6 +64,7 @@ export default function Sidebar() {
   };
 
   const isBarcodeActive = location.pathname === '/barcode';
+  const isJobCardActive = location.pathname === '/job-cards';
 
   return (
     <>
@@ -103,6 +108,23 @@ export default function Sidebar() {
               }}
             >
               SERVICE
+            </Link>
+          </li>
+
+          {/* Job Card Manager [Ctrl+J] */}
+          <li>
+            <Link
+              to="/job-cards"
+              className="nav-link btn-jobcard"
+              onClick={handleLinkClick}
+              style={{
+                backgroundColor: isJobCardActive ? '#0d9488' : '#0f766e',
+                color: '#ffffff',
+                fontWeight: 'bold',
+                textAlign: 'center',
+              }}
+            >
+              JOB CARD <span style={{ float: 'right', fontSize: '11px', opacity: 0.85 }}>[Ctrl+J]</span>
             </Link>
           </li>
 

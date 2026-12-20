@@ -16,7 +16,7 @@ import Settings from './Settings';
 import AddProduct from './AddProduct';
 import Expenses from './Expenses';
 import SupplierCredits from './SupplierCredits';
-import ChequeManager from './ChequeManager'; // 1. අලුතින් හැදූ ChequeManager පේජ් එක මෙතනින් ඉම්පෝර්ට් කළා
+import ChequeManager from './ChequeManager';
 import Employees from './Employees';
 import Attendance from './Attendance';
 import Leaves from './Leaves';
@@ -24,7 +24,8 @@ import Customers from './Customers';
 import CreditBook from './CreditBook';
 import Services from './Services';
 import AddService from './AddService';
-import BarcodeManager from './BarcodeManager'; // අලුතින් හැදූ BarcodeManager පේජ් එක
+import BarcodeManager from './BarcodeManager';
+import JobCardManager from './JobCardManager'; // අලුතින් හැදූ JobCardManager පේජ් එක
 
 import './App.css';
 
@@ -52,8 +53,6 @@ function AppContent() {
           <Route path="/add-product" element={<AddProduct />} />
           <Route path="/expenses" element={<Expenses />} />
           <Route path="/supplier-credits" element={<SupplierCredits />} />
-          
-          {/* 2. අලුත් ChequeManager පේජ් එක සඳහා Route එක මෙතනට එකතු කළා */}
           <Route path="/cheques" element={<ChequeManager />} />
           <Route path="/employees" element={<Employees />} />
           <Route path="/attendance" element={<Attendance />} />
@@ -63,6 +62,10 @@ function AppContent() {
           <Route path="/service" element={<Services />} />
           <Route path="/add-service" element={<AddService />} />
           <Route path="/barcode" element={<BarcodeManager />} />
+          <Route
+            path="/job-cards"
+            element={<JobCardManager productsCollection="products" />}
+          />
           
           <Route path="*" element={<Navigate to="/dashboard" />} />
         </Routes>
