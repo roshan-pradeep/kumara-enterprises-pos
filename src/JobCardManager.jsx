@@ -9,6 +9,8 @@ import {
   query,
   orderBy,
   serverTimestamp,
+  getDocs,
+  where,
 } from "firebase/firestore";
 import { db } from "./firebase"; // ඔයාගේ firebase config path එකට ගැලපෙන ලෙස මාරු කරන්න
 
@@ -85,11 +87,24 @@ const sanitizeForFirestore = (value) => {
   return out;
 };
 
+const formatDateTime = (d = new Date()) => {
+  const pad = (n) => String(n).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  const mm = pad(d.getMonth() + 1);
+  const dd = pad(d.getDate());
+  let h = d.getHours();
+  const ampm = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  const min = pad(d.getMinutes());
+  return `${yyyy}/${mm}/${dd} ${pad(h)}:${min} ${ampm}`;
+};
+
 export default function JobCardManager({
   lang = "si",
   showRoundAlert,
   onConvertToBill,
   productsCollection = "products",
+  cashierName = "kumara",
 }) {
   const [jobs, setJobs] = useState([]);
   const [products, setProducts] = useState([]);
@@ -101,6 +116,13 @@ export default function JobCardManager({
   const [editingJob, setEditingJob] = useState(null);
   const [form, setForm] = useState(emptyForm);
 
+  // Checkout / Payment modal (opened by "Print Job Card")
+  const [checkoutJob, setCheckoutJob] = useState(null);
+  const [paymentMethod, setPaymentMethod] = useState("cash"); // "cash" | "card"
+  const [paidInput, setPaidInput] = useState("");
+  const [isSavingCheckout, setIsSavingCheckout] = useState(false);
+  const paidInputRef = useRef(null);
+
   // Item row draft + spare part search dropdown
   const [itemDraft, setItemDraft] = useState(emptyItemDraft);
   const [partSearch, setPartSearch] = useState("");
@@ -110,7 +132,6 @@ export default function JobCardManager({
   const [laborSearch, setLaborSearch] = useState("");
   const [showLaborDropdown, setShowLaborDropdown] = useState(false);
   const [activeLaborIndex, setActiveLaborIndex] = useState(0);
-  
 
   // Selected card action menu
   const [selectedJob, setSelectedJob] = useState(null);
@@ -120,18 +141,18 @@ export default function JobCardManager({
   // Modal (2) keyboard nav refs: 1..15
   const modalRefs = useRef([]);
 
-  const [toast, setToast] = useState(null); // { type: "success" | "error", text: "" }
+  const [toast, setToast] = useState(null); // { type: "success" | "error" | "warning", text: "" }
 
-const notify = (type, siMsg, enMsg) => {
-  const text = lang === "si" ? siMsg : enMsg;
-  if (typeof showRoundAlert === "function") {
-    showRoundAlert(text, type);
-    return;
-  }
-  setToast({ type, text });
-  clearTimeout(window.__jobToastTimer);
-  window.__jobToastTimer = setTimeout(() => setToast(null), 2600);
-};
+  const notify = (type, siMsg, enMsg) => {
+    const text = lang === "si" ? siMsg : enMsg;
+    if (typeof showRoundAlert === "function") {
+      showRoundAlert(text, type);
+      return;
+    }
+    setToast({ type, text });
+    clearTimeout(window.__jobToastTimer);
+    window.__jobToastTimer = setTimeout(() => setToast(null), 2600);
+  };
 
   // Firestore real-time Job Cards listener
   useEffect(() => {
@@ -178,12 +199,12 @@ const notify = (type, siMsg, enMsg) => {
 
   // Page (1) initial focus on "+ New Job Card"
   useEffect(() => {
-    if (showModal || selectedJob) return;
+    if (showModal || selectedJob || checkoutJob) return;
     const t = setTimeout(() => {
       pageNavRefs.current[0]?.focus();
     }, 60);
     return () => clearTimeout(t);
-  }, [showModal, selectedJob]);
+  }, [showModal, selectedJob, checkoutJob]);
 
   // Modal (2) initial focus on [1] Vehicle No
   useEffect(() => {
@@ -193,6 +214,16 @@ const notify = (type, siMsg, enMsg) => {
     }, 60);
     return () => clearTimeout(t);
   }, [showModal]);
+
+  // Checkout Modal focus on Paid Amount input
+  useEffect(() => {
+    if (!checkoutJob) return;
+    const t = setTimeout(() => {
+      paidInputRef.current?.focus();
+      paidInputRef.current?.select?.();
+    }, 60);
+    return () => clearTimeout(t);
+  }, [checkoutJob]);
 
   const calcTotal = (items = []) =>
     items.reduce((sum, it) => sum + (Number(it.qty) || 0) * (Number(it.price) || 0), 0);
@@ -212,7 +243,7 @@ const notify = (type, siMsg, enMsg) => {
     });
   }, [jobs, searchText, statusFilter]);
 
- const matchingProducts = useMemo(() => {
+  const matchingProducts = useMemo(() => {
     const term = partSearch.trim().toLowerCase();
     if (!term) return products.slice(0, 8);
     return products
@@ -304,7 +335,9 @@ const notify = (type, siMsg, enMsg) => {
     setForm(emptyForm);
     setItemDraft(emptyItemDraft);
     setPartSearch("");
+    setLaborSearch("");
     setShowPartDropdown(false);
+    setShowLaborDropdown(false);
     setShowModal(true);
   };
 
@@ -324,8 +357,351 @@ const notify = (type, siMsg, enMsg) => {
     });
     setItemDraft(emptyItemDraft);
     setPartSearch("");
+    setLaborSearch("");
     setShowPartDropdown(false);
+    setShowLaborDropdown(false);
     setShowModal(true);
+  };
+
+  const openCheckoutModal = (job) => {
+    setSelectedJob(null);
+    const total = calcTotal(job.items);
+    const initialPaid = Number(job.paidAmount ?? 0);
+    setCheckoutJob({ ...job, totalAmount: total });
+    setPaymentMethod(job.paymentMethod === "card" ? "card" : "cash");
+    setPaidInput(initialPaid > 0 ? String(initialPaid) : "");
+  };
+
+  const checkoutTotal = useMemo(
+    () => (checkoutJob ? calcTotal(checkoutJob.items) : 0),
+    [checkoutJob]
+  );
+  const checkoutPaid = useMemo(() => parsePrice(paidInput), [paidInput]);
+  const checkoutBalance = useMemo(() => checkoutPaid - checkoutTotal, [checkoutPaid, checkoutTotal]);
+  const checkoutBillCredit = useMemo(
+    () => Math.max(0, checkoutTotal - checkoutPaid),
+    [checkoutTotal, checkoutPaid]
+  );
+
+  const computeTotalCreditForJob = async (job, billCredit) => {
+    const cleanPhone = String(job.phone || "").replace(/\D/g, "");
+    const cleanVehicle = String(job.vehicleNo || "").trim().toUpperCase();
+    let previousCredit = 0;
+
+    try {
+      const queries = [];
+      if (cleanPhone) {
+        queries.push(getDocs(query(collection(db, "jobCards"), where("phone", "==", job.phone.trim()))));
+      }
+      if (cleanVehicle) {
+        queries.push(getDocs(query(collection(db, "jobCards"), where("vehicleNo", "==", cleanVehicle))));
+      }
+      if (queries.length > 0) {
+        const snaps = await Promise.all(queries);
+        const seen = new Map();
+        snaps.forEach((snap) => {
+          snap.docs.forEach((d) => {
+            if (d.id !== job.id && !seen.has(d.id)) {
+              seen.set(d.id, d.data());
+            }
+          });
+        });
+        seen.forEach((data) => {
+          previousCredit += Math.max(0, parsePrice(data.creditAmount ?? data.billCredit ?? 0));
+        });
+      }
+    } catch (err) {
+      console.warn("Previous credit lookup skipped:", err);
+    }
+
+    return previousCredit + billCredit;
+  };
+
+  const handlePrintJobCard = (job, paymentSummary = null) => {
+    const items = Array.isArray(job.items) ? job.items : [];
+    const partItems = items.filter((it) => it?.type !== "labor");
+
+    const totalAmount =
+      paymentSummary?.subtotal ??
+      items.reduce((sum, it) => sum + (Number(it.qty) || 0) * (Number(it.price) || 0), 0);
+    const paidAmount = paymentSummary?.paidAmount ?? parsePrice(job.paidAmount ?? totalAmount);
+    const balance = paymentSummary?.balance ?? paidAmount - totalAmount;
+    const billCredit = paymentSummary?.billCredit ?? Math.max(0, totalAmount - paidAmount);
+    const totalCredit = paymentSummary?.totalCredit ?? billCredit;
+    const methodLabel = (paymentSummary?.paymentMethod || job.paymentMethod || "cash").toUpperCase();
+
+    const partCount = partItems.reduce((sum, it) => sum + (Number(it.qty) || 1), 0);
+    const countBoxHtml =
+      partCount > 0 ? `<div class="count-box">භාණ්ඩ ගණන : ${partCount}</div>` : "";
+
+    const rowsHtml = items
+      .map((it, i) => {
+        const qty = Number(it.qty) || 0;
+        const rate = Number(it.price) || 0;
+        const amt = qty * rate;
+        return `
+          <tr>
+            <td>${i + 1}</td>
+            <td>${escapeHtml(it.type === "labor" ? "Labor" : "Part")}</td>
+            <td>${escapeHtml(it.name || "")}${it.rackNo ? ` <small>(Rack: ${escapeHtml(it.rackNo)})</small>` : ""}</td>
+            <td class="num">${qty}</td>
+            <td class="num">${rate.toFixed(2)}</td>
+            <td class="num">${amt.toFixed(2)}</td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    const win = window.open("", "_blank", "width=950,height=750");
+    if (!win) {
+      notify("warning", "Popup block වෙලා — allow කරන්න!", "Popup blocked! Please allow popups.");
+      return;
+    }
+
+    win.document.write(`
+      <!doctype html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>Job Card - ${escapeHtml(job.jobNo || "")}</title>
+          <style>
+            @page { size: 80mm auto; margin: 2mm 2mm 2mm 6mm; }
+            body {
+              font-family: Arial, sans-serif;
+              width: 74mm;
+              margin: 0 0 0 auto;
+              padding: 6px 8px 6px 14px;
+              box-sizing: border-box;
+              color: #000;
+              font-size: 11.5px;
+            }
+            .center { text-align: center; }
+            .logo { max-width: 105px; height: auto; display: block; margin: 0 auto 4px; }
+            .brand-en { font-weight: 800; font-size: 10px; letter-spacing: 0.5px; }
+            .brand-si { font-size: 14.5px; font-weight: 700; margin-top: 2px; }
+            .muted { font-size: 10.5px; color: #000; }
+            .hr { border-top: 1px dashed #000; margin: 7px 0; }
+            .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 6px; font-size: 10.5px; }
+            table.items-table {
+              width: 100%;
+              border-collapse: collapse;
+              margin-top: 6px;
+              font-size: 10.5px;
+              table-layout: fixed;
+            }
+            table.items-table th,
+            table.items-table td {
+              border-bottom: 1px solid #d1d5db;
+              padding: 4px 2px;
+              vertical-align: top;
+              word-wrap: break-word;
+            }
+            table.items-table th {
+              text-align: left;
+              border-top: 1px solid #000;
+              border-bottom: 1px solid #000;
+            }
+            .num { text-align: right; white-space: nowrap; }
+            table.totals-table {
+              width: 100%;
+              border-collapse: collapse;
+              margin-top: 6px;
+              font-size: 11px;
+              table-layout: fixed;
+            }
+            table.totals-table td {
+              border: none;
+              padding: 2px 2px;
+              vertical-align: bottom;
+            }
+            .totals-label {
+              text-align: left;
+              white-space: nowrap;
+              font-weight: 700;
+            }
+            .totals-val {
+              text-align: right;
+              white-space: nowrap;
+              font-weight: 700;
+            }
+            .totals-row-grand td {
+              font-size: 13px;
+              font-weight: 800;
+              padding-top: 4px;
+            }
+            .summary-row { display: flex; justify-content: space-between; margin: 3px 0; }
+            .count-box { border: 1px solid #000; padding: 5px 8px; text-align: center; font-weight: 700; margin: 8px 0; font-size: 11.5px; }
+            .credit-box { border-top: 1px dashed #000; padding-top: 6px; margin-top: 6px; font-size: 11px; }
+            .footer { text-align: center; margin-top: 10px; font-size: 10.5px; }
+            @media print {
+              body { width: 74mm; margin: 0 0 0 auto; padding: 0 4px 0 12px; }
+            }
+          </style>
+        </head>
+        <body>
+          <div class="center">
+            <img class="logo" src="/logo.png" alt="Kumara Enterprises" onerror="this.style.display='none'" />
+            <div class="brand-en">KUMARA ENTERPRISES & SERVICE CENTRE</div>
+            <div class="brand-si">කුමාර එන්ටර්ප්‍රයිසස් ඇන්ඩ් සර්විස් සෙන්ටර්</div>
+            <div class="muted">මිරිස්වත්ත, බෙන්තොට</div>
+            <div class="muted">077-4231250</div>
+          </div>
+
+          <div class="hr"></div>
+          <div style="display:flex; justify-content:space-between; font-size:10.5px; margin-bottom:4px;">
+            <span><b>Job No:</b> ${escapeHtml(job.jobNo || "")}</span>
+            <span><b>Cashier:</b> ${escapeHtml(cashierName)}</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:10.5px; margin-bottom:5px;">
+            <span><b>Date:</b> ${escapeHtml(formatDateTime())}</span>
+            <span><b>${escapeHtml(methodLabel)}</b></span>
+          </div>
+
+          <div class="meta-grid">
+            <div><b>Vehicle No:</b> ${escapeHtml(job.vehicleNo || "-")}</div>
+            <div><b>Model:</b> ${escapeHtml(job.model || job.vehicleModel || "-")}</div>
+            <div><b>Customer:</b> ${escapeHtml(job.customerName || "-")}</div>
+            <div><b>Phone:</b> ${escapeHtml(job.phone || "-")}</div>
+            <div><b>Mileage:</b> ${job.mileage ? `${escapeHtml(job.mileage)} km` : "-"}</div>
+            <div><b>Mechanic:</b> ${escapeHtml(job.mechanic || "-")}</div>
+          </div>
+
+          <div style="margin-top:6px; font-size:10.5px; color:#000;">
+            <b>Complaints / Work Notes:</b>
+            <div>${escapeHtml(job.complaints || job.notes || job.workNotes || "-")}</div>
+          </div>
+
+          <table class="items-table">
+            <colgroup>
+              <col style="width:8%;" />
+              <col style="width:14%;" />
+              <col style="width:34%;" />
+              <col style="width:10%;" />
+              <col style="width:16%;" />
+              <col style="width:18%;" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Type</th>
+                <th>Desc</th>
+                <th class="num">Qty</th>
+                <th class="num">Rate</th>
+                <th class="num">Amt</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+
+          <table class="totals-table">
+            <colgroup>
+              <col style="width:8%;" />
+              <col style="width:14%;" />
+              <col style="width:34%;" />
+              <col style="width:10%;" />
+              <col style="width:16%;" />
+              <col style="width:18%;" />
+            </colgroup>
+            <tbody>
+              <tr class="totals-row-grand">
+                <td colspan="4" class="totals-label">මුළු එකතුව:</td>
+                <td colspan="2" class="totals-val">${totalAmount.toFixed(2)}</td>
+              </tr>
+              <tr>
+                <td colspan="4" class="totals-label">ගෙවූ මුදල:</td>
+                <td colspan="2" class="totals-val">${paidAmount.toFixed(2)}</td>
+              </tr>
+              <tr>
+                <td colspan="4" class="totals-label">ඉතිරි මුදල:</td>
+                <td colspan="2" class="totals-val">${balance.toFixed(2)}</td>
+              </tr>
+            </tbody>
+          </table>
+${countBoxHtml}
+
+          ${
+            billCredit > 0 || totalCredit > 0
+              ? `
+          <div class="credit-box">
+            <div class="summary-row">
+              <span>මෙම බිලෙන් ඔබේ ණය මුදල :</span>
+              <span>${billCredit.toFixed(2)}</span>
+            </div>
+            <div class="summary-row">
+              <span>ඔබගේ මුළු ණය මුදල :</span>
+              <span>${totalCredit.toFixed(2)}</span>
+            </div>
+          </div>`
+              : ""
+          }
+
+          <div class="hr"></div>
+          <div class="footer">
+            <div style="font-weight:700; font-size:11.5px;">ස්තූතියි. නැවත එන්න</div>
+            <div class="muted" style="margin-top:3px;">POS SYSTEM by @ Layer.lk 0768930288.</div>
+          </div>
+
+          <script>
+            window.onload = () => { setTimeout(() => { window.print(); window.close(); }, 200); };
+          </script>
+        </body>
+      </html>
+    `);
+    win.document.close();
+  };
+
+  const handleCheckoutConfirm = async (shouldPrint) => {
+    if (!checkoutJob || isSavingCheckout) return;
+    setIsSavingCheckout(true);
+
+    const subtotal = calcTotal(checkoutJob.items);
+    const paidAmount = checkoutPaid;
+    const balance = paidAmount - subtotal;
+    const billCredit = Math.max(0, subtotal - paidAmount);
+    const totalCredit = await computeTotalCreditForJob(checkoutJob, billCredit);
+
+    const paymentPayload = {
+      paymentMethod,
+      paidAmount,
+      balance,
+      creditAmount: billCredit,
+      totalCreditAtBilling: totalCredit,
+      paymentStatus: billCredit <= 0 ? "paid" : paidAmount > 0 ? "partial" : "credit",
+      updatedAt: serverTimestamp(),
+    };
+
+    try {
+      await updateDoc(doc(db, "jobCards", checkoutJob.id), sanitizeForFirestore(paymentPayload));
+
+      const jobSnapshot = {
+        ...checkoutJob,
+        ...paymentPayload,
+        totalAmount: subtotal,
+      };
+
+      setCheckoutJob(null);
+      notify(
+        "success",
+        shouldPrint ? "Payment save වෙලා print වෙනවා!" : "Payment save වුණා!",
+        shouldPrint ? "Payment saved & printing!" : "Payment saved!"
+      );
+
+      if (shouldPrint) {
+        handlePrintJobCard(jobSnapshot, {
+          subtotal,
+          paidAmount,
+          balance,
+          billCredit,
+          totalCredit,
+          paymentMethod,
+        });
+      }
+    } catch (err) {
+      console.error("Checkout save error:", err);
+      notify("error", "Payment save කිරීමේදී දෝෂයක්!", "Failed to save payment!");
+    } finally {
+      setIsSavingCheckout(false);
+    }
   };
 
   const addItemRow = () => {
@@ -354,7 +730,9 @@ const notify = (type, siMsg, enMsg) => {
     }));
     setItemDraft(emptyItemDraft);
     setPartSearch("");
+    setLaborSearch("");
     setShowPartDropdown(false);
+    setShowLaborDropdown(false);
     setTimeout(() => focusModalStep(10), 20);
   };
 
@@ -364,135 +742,6 @@ const notify = (type, siMsg, enMsg) => {
       items: prev.items.filter((it) => it.id !== id),
     }));
   };
-const handlePrintJobCard = (job) => {
-  const items = Array.isArray(job.items) ? job.items : [];
-  const partItems = items.filter((it) => it?.type !== "labor");
-
-  const totalAmount = items.reduce(
-    (sum, it) => sum + (Number(it.qty) || 0) * (Number(it.price) || 0),
-    0
-  );
-  const partCount = partItems.length;
-  const partQtyTotal = partItems.reduce(
-    (sum, it) => sum + (Number(it.qty) || 0),
-    0
-  );
-
-  const rowsHtml = items
-    .map((it, i) => {
-      const qty = Number(it.qty) || 0;
-      const rate = Number(it.price) || 0;
-      const amt = qty * rate;
-      return `
-        <tr>
-          <td>${i + 1}</td>
-          <td>${it.type === "labor" ? "Labor" : "Part"}</td>
-          <td>${it.name || ""}${it.rackNo ? ` <small>(Rack: ${it.rackNo})</small>` : ""}</td>
-          <td class="num">${qty}</td>
-          <td class="num">${rate.toFixed(2)}</td>
-          <td class="num">${amt.toFixed(2)}</td>
-        </tr>
-      `;
-    })
-    .join("");
-
-  const win = window.open("", "_blank", "width=460,height=740");
-  if (!win) return;
-
-  win.document.write(`
-    <!doctype html>
-    <html>
-      <head>
-        <meta charset="utf-8" />
-        <title>Job Card - ${job.jobNo || ""}</title>
-        <style>
-          @page { size: 80mm auto; margin: 2mm 2mm 2mm 6mm; }
-          body {
-            font-family: Arial, sans-serif;
-            width: 74mm;
-            margin: 0 0 0 auto;
-            padding: 6px 8px 6px 14px;
-            box-sizing: border-box;
-            color: #111;
-            font-size: 11.5px;
-          }
-          .center { text-align: center; }
-          .logo { max-width: 105px; height: auto; display: block; margin: 0 auto 4px; }
-          .brand-en { font-weight: 800; font-size: 14.5px; letter-spacing: 0.5px; }
-          .brand-si { font-size: 14.5px; font-weight: 700; margin-top: 2px; }
-          .muted { font-size: 10.5px; color: #333; }
-          .hr { border-top: 1px dashed #000; margin: 7px 0; }
-          .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 6px; font-size: 10.5px; }
-          table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 10.5px; table-layout: fixed; }
-          th, td { border-bottom: 1px solid #d1d5db; padding: 4px 2px; vertical-align: top; word-wrap: break-word; }
-          th { text-align: left; border-top: 1px solid #000; border-bottom: 1px solid #000; }
-          .num { text-align: right; white-space: nowrap; }
-          .total { text-align: right; font-weight: 800; font-size: 12.5px; margin-top: 8px; }
-          .count-box { border: 1px solid #000; padding: 5px 8px; text-align: center; font-weight: 700; margin: 8px 0; font-size: 11px; }
-          .footer { text-align: center; margin-top: 10px; font-size: 10.5px; }
-          @media print {
-            body { width: 74mm; margin: 0 0 0 auto; padding: 0 4px 0 12px; }
-          }
-        </style>
-      </head>
-      <body>
-        <div class="center">
-          <img class="logo" src="/logo.png" alt="Kumara Enterprises" onerror="this.style.display='none'" />
-          <div class="brand-en">KUMARA ENTERPRISES</div>
-          <div class="brand-si">කුමාර එන්ටර්ප්‍රයිසස්</div>
-          <div class="muted">මිරිස්වත්ත, බෙන්තොට</div>
-          <div class="muted">077-4231250</div>
-        </div>
-
-        <div class="hr"></div>
-        <div style="font-weight:800; font-size:12.5px;">SERVICE JOB CARD — ${job.jobNo || ""}</div>
-        <div style="font-size:10.5px; margin-bottom:5px;">Status: <b>${job.status || "Pending"}</b></div>
-
-        <div class="meta-grid">
-          <div><b>Vehicle No:</b> ${job.vehicleNo || "-"}</div>
-          <div><b>Model:</b> ${job.model || job.vehicleModel || "-"}</div>
-          <div><b>Customer:</b> ${job.customerName || "-"}</div>
-          <div><b>Phone:</b> ${job.phone || "-"}</div>
-          <div><b>Mileage:</b> ${job.mileage ? `${job.mileage} km` : "-"}</div>
-          <div><b>Mechanic:</b> ${job.mechanic || "-"}</div>
-        </div>
-
-       <div style="margin-top:6px; font-size:10.5px; color:#000;">
-  <b>Complaints / Work Notes:</b>
-  <div>${job.complaints || job.notes || job.workNotes || "-"}</div>
-</div>
-
-        <table>
-          <thead>
-            <tr>
-              <th style="width:8%;">#</th>
-              <th style="width:14%;">Type</th>
-              <th style="width:34%;">Desc</th>
-              <th class="num" style="width:10%;">Qty</th>
-              <th class="num" style="width:16%;">Rate</th>
-              <th class="num" style="width:18%;">Amt</th>
-            </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
-
-        <div class="total">Total: Rs. ${totalAmount.toFixed(2)}</div>
-       <div class="count-box">භාණ්ඩ ගණන : ${partCount}</div>
-
-        <div class="hr"></div>
-        <div class="footer">
-          <div style="font-weight:700; font-size:11.5px;">ස්තූතියි. නැවත එන්න</div>
-          <div class="muted" style="margin-top:3px;">POS SYSTEM by @ Layer.lk 0768930288.</div>
-        </div>
-
-        <script>
-          window.onload = () => { setTimeout(() => { window.print(); window.close(); }, 200); };
-        </script>
-      </body>
-    </html>
-  `);
-  win.document.close();
-};
 
   const handleSaveJob = async (e) => {
     e?.preventDefault?.();
@@ -502,7 +751,7 @@ const handlePrintJobCard = (job) => {
       return;
     }
 
-   const totalAmount = calcTotal(form.items);
+    const totalAmount = calcTotal(form.items);
     const cleanItems = (form.items || []).map((it) => ({
       id: it.id,
       type: it.type === "labor" ? "labor" : "part",
@@ -531,8 +780,6 @@ const handlePrintJobCard = (job) => {
     const cleanPayload = sanitizeForFirestore(payload);
 
     try {
-      const cleanPayload = sanitizeForFirestore(payload);
-
       if (editingJob) {
         await updateDoc(doc(db, "jobCards", editingJob.id), cleanPayload);
         notify("success", "Job Card update වුණා!", "Job Card updated!");
@@ -591,74 +838,6 @@ const handlePrintJobCard = (job) => {
     window.open(url, "_blank", "noopener,noreferrer");
   };
 
-  const printJobCard = (job) => {
-    setSelectedJob(null);
-    const win = window.open("", "_blank", "width=800,height=700");
-    if (!win) {
-      notify("warning", "Popup block වෙලා — allow කරන්න!", "Popup blocked! Please allow popups.");
-      return;
-    }
-
-    const rowsHtml = (job.items || [])
-      .map(
-        (it, idx) => `
-          <tr>
-            <td>${idx + 1}</td>
-            <td>${escapeHtml(it.type === "labor" ? "Labor" : "Part")}</td>
-            <td>${escapeHtml(it.name)}${it.rackNo ? ` (Rack: ${escapeHtml(it.rackNo)})` : ""}</td>
-            <td style="text-align:right;">${Number(it.qty || 0)}</td>
-            <td style="text-align:right;">${Number(it.price || 0).toFixed(2)}</td>
-            <td style="text-align:right;">${((Number(it.qty) || 0) * (Number(it.price) || 0)).toFixed(2)}</td>
-          </tr>
-        `
-      )
-      .join("");
-
-    win.document.open();
-    win.document.write(`
-      <!doctype html>
-      <html>
-        <head>
-          <meta charset="utf-8" />
-          <title>Job Card - ${escapeHtml(job.jobNo || "")}</title>
-          <style>
-            body { font-family: Arial, sans-serif; margin: 20px; color: #111827; }
-            h2 { margin: 0 0 6px 0; }
-            .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; margin: 14px 0; font-size: 13px; }
-            table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
-            th, td { border: 1px solid #cbd5e1; padding: 6px 8px; }
-            th { background: #f1f5f9; text-align: left; }
-            .total { text-align: right; font-size: 16px; font-weight: 800; margin-top: 14px; }
-          </style>
-        </head>
-        <body>
-          <h2>SERVICE JOB CARD — ${escapeHtml(job.jobNo || "")}</h2>
-          <div>Status: <b>${escapeHtml(STATUS_META[job.status]?.labelEn || job.status)}</b></div>
-          <div class="grid">
-            <div><b>Vehicle No:</b> ${escapeHtml(job.vehicleNo || "-")}</div>
-            <div><b>Model:</b> ${escapeHtml(job.vehicleModel || "-")}</div>
-            <div><b>Customer:</b> ${escapeHtml(job.customerName || "-")}</div>
-            <div><b>Phone:</b> ${escapeHtml(job.phone || "-")}</div>
-            <div><b>Mileage:</b> ${escapeHtml(job.mileage ?? 0)} km</div>
-            <div><b>Mechanic:</b> ${escapeHtml(job.mechanic || "-")}</div>
-          </div>
-          <div><b>Complaints / Work Notes:</b><br/>${escapeHtml(job.complaints || "-")}</div>
-          <table>
-            <thead>
-              <tr>
-                <th>#</th><th>Type</th><th>Description</th><th>Qty</th><th>Rate</th><th>Amount</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml || `<tr><td colspan="6" style="text-align:center;">No items</td></tr>`}</tbody>
-          </table>
-          <div class="total">Total: Rs. ${Number(job.totalAmount || 0).toFixed(2)}</div>
-          <script>window.onload = () => setTimeout(() => window.print(), 200);</script>
-        </body>
-      </html>
-    `);
-    win.document.close();
-  };
-
   // Page (1) Arrow + Enter navigation
   const handlePageKeyDown = (e, idx) => {
     const total = pageNavRefs.current.length;
@@ -684,7 +863,7 @@ const handlePrintJobCard = (job) => {
       return;
     }
 
-    if (step === 10 && showPartDropdown && matchingProducts.length > 0) {
+    if (step === 10 && itemDraft.type === "part" && showPartDropdown && matchingProducts.length > 0) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setActivePartIndex((i) => (i + 1) % matchingProducts.length);
@@ -702,31 +881,48 @@ const handlePrintJobCard = (job) => {
       }
     }
 
+    if (step === 10 && itemDraft.type === "labor" && showLaborDropdown && matchingServices.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveLaborIndex((i) => (i + 1) % matchingServices.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveLaborIndex((i) => (i - 1 + matchingServices.length) % matchingServices.length);
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        handleSelectService(matchingServices[activeLaborIndex] || matchingServices[0]);
+        return;
+      }
+    }
+
     const isSelect = e.currentTarget.tagName === "SELECT";
     const isTextarea = e.currentTarget.tagName === "TEXTAREA";
 
-   if (e.key === "Enter") {
-  if (isTextarea && e.shiftKey) return; // Shift+Enter = new line in textarea
-  if (step === 13) {
-    e.preventDefault();
-    addItemRow();
-    return;
-  }
-  if (step === 14) {
-    e.preventDefault();
-    handleSaveJob(e);
-    return;
-  }
-  if (step === 15) {
-    e.preventDefault();
-    setShowModal(false);
-    return;
-  }
-  e.preventDefault();
-  focusModalStep(nextStep);
-  return;
-}
-
+    if (e.key === "Enter") {
+      if (isTextarea && e.shiftKey) return;
+      if (step === 13) {
+        e.preventDefault();
+        addItemRow();
+        return;
+      }
+      if (step === 14) {
+        e.preventDefault();
+        handleSaveJob(e);
+        return;
+      }
+      if (step === 15) {
+        e.preventDefault();
+        setShowModal(false);
+        return;
+      }
+      e.preventDefault();
+      focusModalStep(nextStep);
+      return;
+    }
 
     const modifierArrow = e.altKey || e.ctrlKey;
     if (e.key === "ArrowRight" || (e.key === "ArrowDown" && ((!isSelect && !isTextarea) || modifierArrow))) {
@@ -883,15 +1079,11 @@ const handlePrintJobCard = (job) => {
               Send WhatsApp Update
             </button>
             <button
-  onClick={() => {
-    const jobToPrint = selectedJob;
-    setSelectedJob(null);
-    handlePrintJobCard(jobToPrint);
-  }}
-  style={{ padding: "10px", background: "#111827", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
->
-  Print Job Card
-</button>
+              onClick={() => openCheckoutModal(selectedJob)}
+              style={{ padding: "10px", background: "#111827", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
+            >
+              Print Job Card
+            </button>
             {typeof onConvertToBill === "function" && (
               <button
                 onClick={() => {
@@ -913,7 +1105,160 @@ const handlePrintJobCard = (job) => {
           </div>
         </div>
       )}
-{/* Toast Notification */}
+
+      {/* Checkout / Payment Modal (Loyalty Phone & Vehicle No removed) */}
+      {checkoutJob && (
+        <div
+          onClick={() => !isSavingCheckout && setCheckoutJob(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1100,
+            padding: "16px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                if (document.activeElement !== paidInputRef.current) {
+                  e.preventDefault();
+                  setPaymentMethod((m) => (m === "cash" ? "card" : "cash"));
+                }
+              } else if (e.key === "Escape" && !isSavingCheckout) {
+                setCheckoutJob(null);
+              }
+            }}
+            style={{
+              background: "#fff",
+              borderRadius: "10px",
+              padding: "22px",
+              width: "400px",
+              maxWidth: "100%",
+              boxShadow: "0 18px 45px rgba(0,0,0,0.35)",
+              color: "#111827",
+              display: "flex",
+              flexDirection: "column",
+              gap: "14px",
+            }}
+          >
+            <div style={{ fontSize: "20px", fontWeight: 900, color: "#000" }}>
+              මුළු මුදල: Rs. {checkoutTotal.toFixed(2)}
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("cash")}
+                style={{
+                  padding: "12px",
+                  borderRadius: "6px",
+                  border: paymentMethod === "cash" ? "2px solid #000" : "1px solid #cbd5e1",
+                  background: paymentMethod === "cash" ? "#22c55e" : "#4b5563",
+                  color: "#fff",
+                  fontWeight: 800,
+                  fontSize: "15px",
+                  cursor: "pointer",
+                }}
+              >
+                💵 Cash {paymentMethod === "cash" ? "◀" : ""}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("card")}
+                style={{
+                  padding: "12px",
+                  borderRadius: "6px",
+                  border: paymentMethod === "card" ? "2px solid #000" : "1px solid #cbd5e1",
+                  background: paymentMethod === "card" ? "#22c55e" : "#4b5563",
+                  color: "#fff",
+                  fontWeight: 800,
+                  fontSize: "15px",
+                  cursor: "pointer",
+                }}
+              >
+                💳 Card {paymentMethod === "card" ? "◀" : ""}
+              </button>
+            </div>
+
+            <div style={{ fontSize: "12px", color: "#374151", textAlign: "center" }}>
+              💡 (Use Left/Right keys to change method, Enter to proceed)
+            </div>
+
+            <input
+              ref={paidInputRef}
+              type="number"
+              step="0.01"
+              placeholder="ගෙවූ මුදල"
+              value={paidInput}
+              onChange={(e) => setPaidInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleCheckoutConfirm(true);
+                }
+              }}
+              style={{
+                width: "100%",
+                padding: "11px 12px",
+                border: "1px solid #374151",
+                borderRadius: "6px",
+                fontSize: "16px",
+                boxSizing: "border-box",
+              }}
+            />
+
+            <div style={{ fontSize: "18px", fontWeight: 800, color: "#000" }}>
+              ඉතිරි මුදල: {checkoutBalance.toFixed(2)}
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <button
+                type="button"
+                disabled={isSavingCheckout}
+                onClick={() => handleCheckoutConfirm(true)}
+                style={{
+                  padding: "12px",
+                  background: "#2e7d32",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: "6px",
+                  fontWeight: 800,
+                  fontSize: "15px",
+                  cursor: "pointer",
+                  opacity: isSavingCheckout ? 0.7 : 1,
+                }}
+              >
+                ඔව් (Print)
+              </button>
+              <button
+                type="button"
+                disabled={isSavingCheckout}
+                onClick={() => handleCheckoutConfirm(false)}
+                style={{
+                  padding: "12px",
+                  background: "#b71c1c",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: "6px",
+                  fontWeight: 800,
+                  fontSize: "15px",
+                  cursor: "pointer",
+                  opacity: isSavingCheckout ? 0.7 : 1,
+                }}
+              >
+                නැත (Save Only)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Toast Notification */}
       {toast && (
         <div
           style={{
@@ -956,6 +1301,7 @@ const handlePrintJobCard = (job) => {
           </button>
         </div>
       )}
+
       {/* Create / Edit Job Card Modal (Order 1 -> 15) */}
       {showModal && (
         <div
@@ -971,18 +1317,16 @@ const handlePrintJobCard = (job) => {
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
               <input
-              ref={(el) => (modalRefs.current[1] = el)}
-              placeholder="Vehicle No (e.g. WP CAB-1234)"
-              value={form.vehicleNo}
-              onChange={(e) => {
-              const cleaned = e.target.value
-             .toUpperCase()
-             .replace(/[^A-Z0-9 -]/g, "");
-              setForm((prev) => ({ ...prev, vehicleNo: cleaned }));
+                ref={(el) => (modalRefs.current[1] = el)}
+                placeholder="Vehicle No (e.g. WP CAB-1234)"
+                value={form.vehicleNo}
+                onChange={(e) => {
+                  const cleaned = e.target.value.toUpperCase().replace(/[^A-Z0-9 -]/g, "");
+                  setForm((prev) => ({ ...prev, vehicleNo: cleaned }));
                 }}
-               onKeyDown={(e) => handleModalStepKeyDown(e, 1, 2, 15)}
-               style={{ width: "100%", padding: "8px", border: "1px solid #9ca3af", borderRadius: "4px" }}
-                 />
+                onKeyDown={(e) => handleModalStepKeyDown(e, 1, 2, 15)}
+                style={{ width: "100%", padding: "8px", border: "1px solid #9ca3af", borderRadius: "4px" }}
+              />
               <input
                 ref={(el) => (modalRefs.current[2] = el)}
                 placeholder="Vehicle Model"
@@ -1041,14 +1385,14 @@ const handlePrintJobCard = (job) => {
             </select>
 
             <textarea
-             ref={(el) => (modalRefs.current[8] = el)}
+              ref={(el) => (modalRefs.current[8] = el)}
               rows={2}
               placeholder="Complaints / Service notes..."
-             value={form.complaints}
-             onChange={(e) => setForm({ ...form, complaints: e.target.value })}
-            onKeyDown={(e) => handleModalStepKeyDown(e, 8, 9, 7)}
-             style={{ padding: "8px", border: "1px solid #9ca3af", borderRadius: "4px" }}
-             />
+              value={form.complaints}
+              onChange={(e) => setForm({ ...form, complaints: e.target.value })}
+              onKeyDown={(e) => handleModalStepKeyDown(e, 8, 9, 7)}
+              style={{ padding: "8px", border: "1px solid #9ca3af", borderRadius: "4px" }}
+            />
 
             {/* Parts & Labor Builder (9 -> 13) */}
             <div style={{ border: "1px solid #cbd5e1", borderRadius: "6px", padding: "10px", background: "#f8fafc" }}>
@@ -1067,6 +1411,7 @@ const handlePrintJobCard = (job) => {
                       rackNo: "",
                     }));
                     setShowPartDropdown(false);
+                    setShowLaborDropdown(false);
                   }}
                   onKeyDown={(e) => handleModalStepKeyDown(e, 9, 10, 8)}
                   style={{ padding: "7px", border: "1px solid #9ca3af", borderRadius: "4px" }}
@@ -1077,86 +1422,86 @@ const handlePrintJobCard = (job) => {
 
                 <div style={{ position: "relative", flex: 1, minWidth: "180px" }}>
                   <input
-  ref={(el) => (modalRefs.current[10] = el)}
-  placeholder={
-    itemDraft.type === "part"
-      ? "Search spare part (name / UPC / rack)..."
-      : "Search service / labor (name / Sinhala / UPC)..."
-  }
-  value={itemDraft.type === "part" ? partSearch : laborSearch}
-  onFocus={() => {
-    if (itemDraft.type === "part") setShowPartDropdown(true);
-    else setShowLaborDropdown(true);
-  }}
-  onBlur={() => {
-    setTimeout(() => {
-      setShowPartDropdown(false);
-      setShowLaborDropdown(false);
-    }, 150);
-  }}
-  onKeyDown={(e) => handleModalStepKeyDown(e, 10, 11, 9)}
-  onChange={(e) => {
-    const val = e.target.value;
-    setItemDraft((prev) => ({
-      ...prev,
-      name: val,
-      productId: undefined,
-      barcode: "",
-      rackNo: "",
-    }));
-    if (itemDraft.type === "part") {
-      setPartSearch(val);
-      setShowPartDropdown(true);
-    } else {
-      setLaborSearch(val);
-      setShowLaborDropdown(true);
-    }
-  }}
-  style={{ width: "100%", padding: "7px", border: "1px solid #9ca3af", borderRadius: "4px", boxSizing: "border-box" }}
-/>
+                    ref={(el) => (modalRefs.current[10] = el)}
+                    placeholder={
+                      itemDraft.type === "part"
+                        ? "Search spare part (name / UPC / rack)..."
+                        : "Search service / labor (name / Sinhala / UPC)..."
+                    }
+                    value={itemDraft.type === "part" ? partSearch : laborSearch}
+                    onFocus={() => {
+                      if (itemDraft.type === "part") setShowPartDropdown(true);
+                      else setShowLaborDropdown(true);
+                    }}
+                    onBlur={() => {
+                      setTimeout(() => {
+                        setShowPartDropdown(false);
+                        setShowLaborDropdown(false);
+                      }, 150);
+                    }}
+                    onKeyDown={(e) => handleModalStepKeyDown(e, 10, 11, 9)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setItemDraft((prev) => ({
+                        ...prev,
+                        name: val,
+                        productId: undefined,
+                        barcode: "",
+                        rackNo: "",
+                      }));
+                      if (itemDraft.type === "part") {
+                        setPartSearch(val);
+                        setShowPartDropdown(true);
+                      } else {
+                        setLaborSearch(val);
+                        setShowLaborDropdown(true);
+                      }
+                    }}
+                    style={{ width: "100%", padding: "7px", border: "1px solid #9ca3af", borderRadius: "4px", boxSizing: "border-box" }}
+                  />
 
                   {itemDraft.type === "part" && showPartDropdown && matchingProducts.length > 0 && (
                     <div
-    style={{
-      position: "absolute",
-      top: "100%",
-      left: 0,
-      right: 0,
-      background: "#111827", // black/dark background
-      color: "#ffffff",
-      border: "1px solid #374151",
-      borderRadius: "4px",
-      maxHeight: "200px",
-      overflowY: "auto",
-      zIndex: 50,
-      boxShadow: "0 8px 20px rgba(0,0,0,0.35)",
-    }}
-  >
+                      style={{
+                        position: "absolute",
+                        top: "100%",
+                        left: 0,
+                        right: 0,
+                        background: "#111827",
+                        color: "#ffffff",
+                        border: "1px solid #374151",
+                        borderRadius: "4px",
+                        maxHeight: "200px",
+                        overflowY: "auto",
+                        zIndex: 50,
+                        boxShadow: "0 8px 20px rgba(0,0,0,0.35)",
+                      }}
+                    >
                       {matchingProducts.map((prod, idx) => (
                         <div
-        key={prod.id}
-        onMouseDown={() => handleSelectProduct(prod)}
-        style={{
-          padding: "7px 10px",
-          cursor: "pointer",
-          borderBottom: "1px solid #1f2937",
-          fontSize: "12px",
-          display: "flex",
-          justifyContent: "space-between",
-          gap: "8px",
-          background: idx === activePartIndex ? "#000000" : "#111827",
-          color: "#ffffff",
-        }}
-      >
-        <div style={{ color: "#ffffff" }}>
-          <b>{prod.item_name_en || prod.item_name_si || prod.upc_code}</b>
-          {prod.item_name_si && prod.item_name_en ? ` — ${prod.item_name_si}` : ""}
-          {prod.upc_code ? ` (${prod.upc_code})` : ""}
-          {prod.rack_no ? ` • Rack: ${prod.rack_no}` : ""}
-        </div>
-        <b style={{ color: "#ffffff" }}>
-          Rs. {Number(prod.our_price ?? prod.price ?? 0).toFixed(0)}
-        </b>
+                          key={prod.id}
+                          onMouseDown={() => handleSelectProduct(prod)}
+                          style={{
+                            padding: "7px 10px",
+                            cursor: "pointer",
+                            borderBottom: "1px solid #1f2937",
+                            fontSize: "12px",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            gap: "8px",
+                            background: idx === activePartIndex ? "#000000" : "#111827",
+                            color: "#ffffff",
+                          }}
+                        >
+                          <div style={{ color: "#ffffff" }}>
+                            <b>{prod.item_name_en || prod.item_name_si || prod.upc_code}</b>
+                            {prod.item_name_si && prod.item_name_en ? ` — ${prod.item_name_si}` : ""}
+                            {prod.upc_code ? ` (${prod.upc_code})` : ""}
+                            {prod.rack_no ? ` • Rack: ${prod.rack_no}` : ""}
+                          </div>
+                          <b style={{ color: "#ffffff" }}>
+                            Rs. {Number(prod.our_price ?? prod.price ?? 0).toFixed(0)}
+                          </b>
                         </div>
                       ))}
                     </div>
@@ -1164,21 +1509,21 @@ const handlePrintJobCard = (job) => {
 
                   {itemDraft.type === "labor" && showLaborDropdown && matchingServices.length > 0 && (
                     <div
-                       style={{
-      position: "absolute",
-      top: "100%",
-      left: 0,
-      right: 0,
-      background: "#111827", // black/dark background
-      color: "#ffffff",
-      border: "1px solid #374151",
-      borderRadius: "4px",
-      maxHeight: "200px",
-      overflowY: "auto",
-      zIndex: 50,
-      boxShadow: "0 8px 20px rgba(0,0,0,0.35)",
-    }}
-  >
+                      style={{
+                        position: "absolute",
+                        top: "100%",
+                        left: 0,
+                        right: 0,
+                        background: "#111827",
+                        color: "#ffffff",
+                        border: "1px solid #374151",
+                        borderRadius: "4px",
+                        maxHeight: "200px",
+                        overflowY: "auto",
+                        zIndex: 50,
+                        boxShadow: "0 8px 20px rgba(0,0,0,0.35)",
+                      }}
+                    >
                       {matchingServices.map((srv, idx) => {
                         const en = srv.service_name_en || srv.item_name_en || "";
                         const si = srv.service_name_si || srv.item_name_si || "";
@@ -1187,18 +1532,18 @@ const handlePrintJobCard = (job) => {
                           <div
                             key={srv.id}
                             onMouseDown={() => handleSelectService(srv)}
-                           style={{
-          padding: "7px 10px",
-          cursor: "pointer",
-          borderBottom: "1px solid #1f2937",
-          fontSize: "12px",
-          display: "flex",
-          justifyContent: "space-between",
-          gap: "8px",
-          background: idx === activePartIndex ? "#000000" : "#111827",
-          color: "#ffffff",
-        }}
-      >
+                            style={{
+                              padding: "7px 10px",
+                              cursor: "pointer",
+                              borderBottom: "1px solid #1f2937",
+                              fontSize: "12px",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              gap: "8px",
+                              background: idx === activeLaborIndex ? "#000000" : "#111827",
+                              color: "#ffffff",
+                            }}
+                          >
                             <div>
                               <b>{en || si || srv.upc_code}</b>
                               {si && en ? ` — ${si}` : ""}
@@ -1212,7 +1557,6 @@ const handlePrintJobCard = (job) => {
                   )}
                 </div>
 
-                
                 <input
                   ref={(el) => (modalRefs.current[11] = el)}
                   type="number"
@@ -1244,43 +1588,43 @@ const handlePrintJobCard = (job) => {
                 </button>
               </div>
 
-             {form.items.map((it) => (
-  <div
-    key={it.id}
-    style={{
-      display: "flex",
-      justifyContent: "space-between",
-      alignItems: "center",
-      fontSize: "13px",
-      padding: "4px 0",
-      borderBottom: "1px solid #e2e8f0",
-      color: "#111827",
-    }}
-  >
-    <span style={{ color: "#111827" }}>
-      <b style={{ color: "#000" }}>[{it.type}]</b> {it.name}
-      {it.rackNo ? ` (Rack: ${it.rackNo})` : ""} × {it.qty} = Rs.{" "}
-      {((Number(it.qty) || 0) * (Number(it.price) || 0)).toFixed(2)}
-    </span>
-    <button
-      type="button"
-      onClick={() => removeItemRow(it.id)}
-      style={{
-        background: "#dc2626",
-        color: "#fff",
-        border: "none",
-        borderRadius: "4px",
-        padding: "2px 8px",
-        cursor: "pointer",
-      }}
-    >
-      ×
-    </button>
-  </div>
-))}
+              {form.items.map((it) => (
+                <div
+                  key={it.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    fontSize: "13px",
+                    padding: "4px 0",
+                    borderBottom: "1px solid #e2e8f0",
+                    color: "#111827",
+                  }}
+                >
+                  <span style={{ color: "#111827" }}>
+                    <b style={{ color: "#000" }}>[{it.type}]</b> {it.name}
+                    {it.rackNo ? ` (Rack: ${it.rackNo})` : ""} × {it.qty} = Rs.{" "}
+                    {((Number(it.qty) || 0) * (Number(it.price) || 0)).toFixed(2)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeItemRow(it.id)}
+                    style={{
+                      background: "#dc2626",
+                      color: "#fff",
+                      border: "none",
+                      borderRadius: "4px",
+                      padding: "2px 8px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
 
               <div style={{ textAlign: "right", fontWeight: 800, marginTop: "8px", color: "#000000" }}>
-                 Total: Rs. {calcTotal(form.items).toFixed(2)}
+                Total: Rs. {calcTotal(form.items).toFixed(2)}
               </div>
             </div>
 

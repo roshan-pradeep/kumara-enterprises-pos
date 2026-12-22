@@ -1922,10 +1922,10 @@ useEffect(() => {
       />
     </div>
 
-    <h2 style={{ fontFamily: "'Noto Sans Sinhala', sans-serif", fontSize: "30px", lineHeight: "1.2", whiteSpace: "nowrap", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
+    <h2 style={{ fontFamily: "'Noto Sans Sinhala', sans-serif", fontSize: "20px", lineHeight: "1.2", whiteSpace: "nowrap", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
   {lang === "si"
-    ? "\u0d9a\u0dd4\u0db8\u0dcf\u0dbb \u0d91\u0db1\u0dca\u0da7\u0dbb\u0dca\u0db4\u0dca\u200d\u0dbb\u0dba\u0dd2\u0dc3\u0dc3\u0dca"
-    : "Kumara Enterprises"}
+    ? "\u0d9a\u0dd4\u0db8\u0dcf\u0dbb \u0d91\u0db1\u0dca\u0da7\u0dbb\u0dca\u0db4\u0dca\u200d\u0dbb\u0dba\u0dd2\u0dc3\u0dc3\u0dca \u0d87\u0db1\u0dca\u0da9\u0dca \u0dc3\u0dbb\u0dca\u0dc0\u0dd2\u0dc3\u0dca \u0dc3\u0dd9\u0db1\u0dca\u0da7\u0dbb\u0dca"
+    : "Kumara Enterprises & Service Center"}
 </h2>
     <p style={{ fontFamily: "'Noto Sans Sinhala', sans-serif", fontSize: "16px", color: isDarkMode ? '#ddd' : '#000', lineHeight: "1.4", margin: "0" }}>
       {lang === "si" ? "මිරිස්වත්ත, බෙන්තොට" : "Miriswatta, Bentota."}<br />

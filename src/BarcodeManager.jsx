@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom"; // Fallback print grid එක document.body වෙත render කිරීමට
+import JsBarcode from "jsbarcode";
 import {
   collection,
   addDoc,
@@ -13,6 +14,12 @@ import {
 } from "firebase/firestore";
 import { db } from "./firebase"; // ඔයාගේ firebase config path එකට ගැලපෙන ලෙස මාරු කරන්න
 
+const SHOP_FOOTER_LINES = [
+  "Kumara Enterprises & Service Centre",
+  "Miriswatta, Bentota",
+  "Tel: 0774231250",
+];
+
 // HTML injection වළක්වා popup window එකට text safely දැමීමට helper
 const escapeHtml = (str) =>
   String(str ?? "")
@@ -21,41 +28,77 @@ const escapeHtml = (str) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
-// SVG Barcode helper (බාහිර library නැතුව barcode රූපය + අංකය පෙන්වීමට)
-const BarcodeBars = ({ value, height = 46 }) => {
-  const bars = useMemo(() => {
-    const str = String(value || "00000000");
-    const pattern = [];
-    for (let i = 0; i < str.length; i++) {
-      const code = str.charCodeAt(i);
-      pattern.push((code % 3) + 1, ((code >> 1) % 2) + 1, (i % 2) + 1);
-    }
-    return pattern;
-  }, [value]);
+// Real scannable CODE128 SVG Barcode helper (JsBarcode)
+const BarcodeBars = ({ value, height = 46, forPrint = false }) => {
+  const svgRef = useRef(null);
 
-  let x = 4;
+  useEffect(() => {
+    if (!svgRef.current) return;
+    const cleanValue = String(value || "").trim();
+    if (!cleanValue) return;
+
+    try {
+      JsBarcode(svgRef.current, cleanValue, {
+        format: "CODE128",
+        width: forPrint ? 1.15 : 2,
+        height: forPrint ? 22 : height,
+        displayValue: true,
+        fontSize: forPrint ? 9 : 12,
+        margin: forPrint ? 1 : 6,
+        background: "#ffffff",
+        lineColor: "#000000",
+      });
+    } catch (err) {
+      console.error("JsBarcode render error:", err);
+    }
+  }, [value, height, forPrint]);
+
   return (
-    <div style={{ textAlign: "center", background: "#e5e7eb", padding: "6px 8px", borderRadius: "4px" }}>
+    <div
+      style={{
+        textAlign: "center",
+        background: "#ffffff",
+        padding: forPrint ? "0" : "6px 8px",
+        borderRadius: forPrint ? "0" : "4px",
+      }}
+    >
       <svg
-        width="100%"
-        height={height}
-        viewBox={`0 0 ${Math.max(160, bars.length * 4 + 12)} ${height}`}
-        preserveAspectRatio="none"
-      >
-        <rect x="0" y="0" width="100%" height={height} fill="#e5e7eb" />
-        {bars.map((w, idx) => {
-          const rectX = x;
-          x += w * 2 + 1;
-          return idx % 2 === 0 ? (
-            <rect key={idx} x={rectX} y="4" width={w * 1.6} height={height - 8} fill="#111827" />
-          ) : null;
-        })}
-      </svg>
-      <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "1.5px", color: "#111827", marginTop: "2px" }}>
-        {value}
-      </div>
+        ref={svgRef}
+        style={{
+          width: "100%",
+          maxWidth: forPrint ? "100%" : "240px",
+          height: "auto",
+          display: "block",
+          margin: "0 auto",
+        }}
+      />
     </div>
   );
+};
+
+// Popup print window එකට real scannable CODE128 SVG HTML එක සෑදීම
+const buildScannableBarcodeSvg = (code) => {
+  const cleanCode = String(code || "").trim();
+  if (!cleanCode) return "";
+
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  try {
+    JsBarcode(svg, cleanCode, {
+      format: "CODE128",
+      width: 1.15,
+      height: 22,
+      displayValue: true,
+      fontSize: 9,
+      margin: 1,
+      background: "#ffffff",
+      lineColor: "#000000",
+    });
+    svg.setAttribute("style", "width:100%;height:auto;display:block;margin:0 auto;");
+    return svg.outerHTML;
+  } catch (err) {
+    console.error("Print barcode error:", err);
+    return `<div class="code">${escapeHtml(cleanCode)}</div>`;
+  }
 };
 
 // අලුත් unique barcode අංකයක් සෑදීම
@@ -96,16 +139,28 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
   // Fallback print preview target ({ item, copies })
   const [printTarget, setPrintTarget] = useState(null);
   const printRef = useRef(null);
+  const [toast, setToast] = useState(null); // { type: 'success' | 'error' | 'warning', message: string }
+  const toastTimerRef = useRef(null);
 
   // Alert helper (සිංහල / ඉංග්‍රීසි)
   const notify = (type, siMsg, enMsg) => {
     const msg = lang === "si" ? siMsg : enMsg;
     if (typeof showRoundAlert === "function") {
       showRoundAlert(type, msg);
-    } else {
-      alert(msg);
+      return;
     }
+    setToast({ type, message: msg });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 2600);
   };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Firestore වෙතින් real-time barcodes load කිරීම
   useEffect(() => {
@@ -122,6 +177,28 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     );
     return () => unsub();
   }, []);
+
+  // Edit mode එකේදී form වෙනස් වෙනකොටම draft preview එක live sync කිරීම
+  useEffect(() => {
+    if (!showFormModal || !editingId) return;
+    setDraftBarcode((prev) => ({
+      ...(prev || {}),
+      id: editingId,
+      modelNumber: form.modelNumber,
+      barcode: form.barcode || prev?.barcode || "",
+      nameSinhala: form.nameSinhala,
+      nameEnglish: form.nameEnglish,
+      price: Number(form.price || 0),
+    }));
+  }, [
+    showFormModal,
+    editingId,
+    form.modelNumber,
+    form.barcode,
+    form.nameSinhala,
+    form.nameEnglish,
+    form.price,
+  ]);
 
   // Search filter
   const filteredBarcodes = useMemo(() => {
@@ -164,18 +241,19 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     setShowFormModal(true);
   };
 
-  // "4" modal එකේ barcode හැර අනිත් විස්තර දාලා Generate දුන් විට draft එක සෑදීම
+  // Modal එකේ විස්තර දාලා Generate දුන් විට draft එක සෑදීම
   const handleGenerateDraft = (e) => {
     e.preventDefault();
     if (!form.modelNumber.trim() && !form.nameEnglish.trim() && !form.nameSinhala.trim()) {
       notify(
         "warning",
-        "කරුණාකර Model Number හෝ Name ඇතුළත් කරන්න!",
-        "Please enter Model Number or Name!"
+        "කරුණාකර Part Number හෝ Name ඇතුළත් කරන්න!",
+        "Please enter Part Number or Name!"
       );
       return;
     }
-    const code = form.barcode?.trim() || generateUniqueBarcode();
+    const code = form.barcode?.trim() || draftBarcode?.barcode?.trim() || generateUniqueBarcode();
+    setForm((prev) => ({ ...prev, barcode: code }));
     setDraftBarcode({
       ...form,
       barcode: code,
@@ -183,21 +261,37 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     });
   };
 
-  // Draft barcode එක Firestore වෙත Save / Update කිරීම
+  // Draft / Form barcode එක Firestore වෙත Save / Update කිරීම (Generate නොකළත් latest form values යයි)
   const handleSaveDraft = async () => {
-    if (!draftBarcode) return;
+    const source = editingId
+      ? {
+          modelNumber: form.modelNumber,
+          barcode: form.barcode || draftBarcode?.barcode || "",
+          nameSinhala: form.nameSinhala,
+          nameEnglish: form.nameEnglish,
+          price: form.price,
+        }
+      : draftBarcode;
+
+    if (!source) return;
+
+    const code = String(source.barcode || "").trim() || generateUniqueBarcode();
+
     try {
       const payload = {
-        modelNumber: draftBarcode.modelNumber.trim(),
-        barcode: draftBarcode.barcode.trim(),
-        nameSinhala: draftBarcode.nameSinhala.trim(),
-        nameEnglish: draftBarcode.nameEnglish.trim(),
-        price: Number(draftBarcode.price || 0),
+        modelNumber: String(source.modelNumber || "").trim(),
+        barcode: code,
+        nameSinhala: String(source.nameSinhala || "").trim(),
+        nameEnglish: String(source.nameEnglish || "").trim(),
+        price: Number(source.price || 0),
         updatedAt: serverTimestamp(),
       };
 
       if (editingId) {
         await updateDoc(doc(db, "barcodes", editingId), payload);
+        setBarcodes((prev) =>
+          prev.map((b) => (b.id === editingId ? { ...b, ...payload } : b))
+        );
         notify("success", "Barcode යාවත්කාලීන වුණා!", "Barcode updated!");
       } else {
         await addDoc(collection(db, "barcodes"), {
@@ -234,13 +328,13 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     }
   };
 
-  // 80mm thermal roll sticker print (popup block වුණොත් fallback portal print)
+  // 40mm roll / 30mm x 20mm stickers (1-up, gap 0.5mm) — popup block වුණොත් fallback portal print
   const triggerStickerPrint = (item, copies = 1) => {
     const safeCount = Math.max(1, Math.min(200, Number(copies) || 1));
     setPrintModalItem(null);
     setSelectedCard(null);
 
-    const printWin = window.open("", "_blank", "width=460,height=740");
+    const printWin = window.open("", "_blank", "width=950,height=750");
     if (!printWin) {
       setPrintTarget({ item, copies: safeCount });
       const handleAfterPrint = () => {
@@ -252,15 +346,18 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
       return;
     }
 
+    const footerHtml = SHOP_FOOTER_LINES.map(
+      (line) => `<div class="footer-line">${escapeHtml(line)}</div>`
+    ).join("");
+
+    const barcodeSvgHtml = buildScannableBarcodeSvg(item.barcode);
+
     const labelsHtml = Array.from({ length: safeCount })
       .map(
         () => `
           <div class="sticker-label">
             <div class="model">${escapeHtml(item.modelNumber || "")}</div>
-            <div class="barcode-box">
-              <div class="bars"></div>
-              <div class="code">${escapeHtml(item.barcode || "")}</div>
-            </div>
+            <div class="barcode-box">${barcodeSvgHtml}</div>
             <div class="meta">
               <div class="names">
                 ${item.nameSinhala ? `<div class="si">${escapeHtml(item.nameSinhala)}</div>` : ""}
@@ -268,6 +365,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
               </div>
               <b class="price">Rs.${Number(item.price || 0).toFixed(0)}</b>
             </div>
+            <div class="shop-footer">${footerHtml}</div>
           </div>
         `
       )
@@ -279,17 +377,17 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
       <html>
         <head>
           <meta charset="utf-8" />
-          <title>Barcode Labels (80mm)</title>
+          <title>Barcode Labels (40mm Roll - 30x20mm)</title>
           <style>
             @page {
-              size: 80mm auto;
-              margin: 1.5mm 2mm;
+              size: 40mm 20mm;
+              margin: 0;
             }
             * { box-sizing: border-box; }
-            body {
+            html, body {
               margin: 0;
               padding: 0;
-              width: 76mm;
+              width: 40mm;
               background: #fff;
               color: #000;
               font-family: Arial, sans-serif;
@@ -299,93 +397,129 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
             .grid {
               display: flex;
               flex-direction: column;
-              gap: 2mm;
-              width: 100%;
+              align-items: center;
+              width: 40mm;
+              margin: 0;
+              padding: 0;
             }
             .sticker-label {
-              width: 76mm;
-              min-height: 25mm;
-              padding: 1.5mm 2.5mm;
-              border: 0.3mm dashed #6b7280; /* Roll cut line අවශ්‍ය නැත්නම් border: none කරන්න */
+              width: 30mm;
+              height: 20mm;
+              margin-left: 7mm;
+              margin-right: auto;
+              padding: 1.4mm 1mm 0.2mm 1mm;
+              justify-content: flex-start !important;
+              border: none;
               display: flex;
               flex-direction: column;
-              justify-content: space-between;
               overflow: hidden;
               break-inside: avoid;
               page-break-inside: avoid;
+              break-after: page;
+              page-break-after: always;
+            }
+            .sticker-label:last-child {
+              break-after: auto;
+              page-break-after: auto;
             }
             .model {
-              font-size: 9.5px;
+              font-size: 6.5px;
               font-weight: 700;
               text-align: center;
               white-space: nowrap;
               overflow: hidden;
               text-overflow: ellipsis;
-              line-height: 1.15;
+              line-height: 1.05;
+              margin-bottom: 0.2mm;
             }
             .barcode-box {
               text-align: center;
+              margin-bottom: 0.2mm;
+              background: #fff;
             }
-            .bars {
-              height: 9.5mm;
-              background: repeating-linear-gradient(
-                90deg,
-                #000 0px,
-                #000 1.6px,
-                transparent 1.6px,
-                transparent 3.2px,
-                #000 3.2px,
-                #000 4.4px,
-                transparent 4.4px,
-                transparent 7px
-              );
+            .barcode-box svg {
+              width: 100%;
+              height: auto;
+              display: block;
+              margin: 0 auto;
             }
             .code {
-              font-size: 8.5px;
+              font-size: 5.8px;
               font-weight: 700;
-              letter-spacing: 1.2px;
-              margin-top: 0.6mm;
-              line-height: 1.1;
+              letter-spacing: 0.5px;
+              margin-top: 0.2mm;
+              line-height: 1;
             }
             .meta {
               display: flex;
               justify-content: space-between;
               align-items: flex-end;
-              gap: 4px;
-              line-height: 1.15;
-              margin-top: 0.6mm;
+              gap: 2px;
+              line-height: 1;
+              margin-bottom: 0.25mm;
             }
             .names {
               min-width: 0;
               flex: 1;
             }
             .si {
-              font-size: 8px;
+              font-size: 5px;
               font-weight: 700;
               white-space: nowrap;
               overflow: hidden;
               text-overflow: ellipsis;
             }
             .en {
-              font-size: 7.5px;
+              font-size: 5px;
               white-space: nowrap;
               overflow: hidden;
               text-overflow: ellipsis;
             }
             .price {
-              font-size: 8.5px;
+              font-size: 7px;
               white-space: nowrap;
+            }
+            .shop-footer {
+              margin-top: auto;
+              padding-top: 0.3mm;
+              text-align: center;
+              line-height: 1.2;
+              transform: none;
+            }
+            .footer-line {
+              font-size: 5px;
+              font-weight: 600;
+              letter-spacing: 0.1px;
+              color: #000;
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
             }
           </style>
         </head>
         <body>
           <div class="grid">${labelsHtml}</div>
           <script>
+            let printed = false;
+            function closeAfterDelay() {
+              setTimeout(function () {
+                if (!window.closed) window.close();
+              }, 150);
+            }
             window.onload = function () {
               setTimeout(function () {
+                printed = true;
                 window.print();
               }, 200);
             };
+            window.onafterprint = function () {
+              closeAfterDelay();
+            };
+            setTimeout(function () {
+              if (printed && document.hasFocus()) {
+                closeAfterDelay();
+              }
+            }, 2500);
           </script>
         </body>
       </html>
@@ -395,7 +529,57 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
 
   return (
     <div style={{ padding: "24px", background: "#f8fafc", minHeight: "100%" }}>
-      {/* Fallback Print CSS (80mm thermal roll) */}
+      {/* Floating Round Toast Alert */}
+      {toast && (
+        <div
+          style={{
+            position: "fixed",
+            top: "20px",
+            right: "20px",
+            zIndex: 9999,
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
+            padding: "12px 18px",
+            borderRadius: "999px",
+            background:
+              toast.type === "success"
+                ? "#065f46"
+                : toast.type === "warning"
+                ? "#92400e"
+                : "#991b1b",
+            color: "#ffffff",
+            border:
+              toast.type === "success"
+                ? "1px solid #34d399"
+                : toast.type === "warning"
+                ? "1px solid #fbbf24"
+                : "1px solid #f87171",
+            boxShadow: "0 14px 32px rgba(0, 0, 0, 0.28)",
+            fontSize: "13.5px",
+            fontWeight: 700,
+            letterSpacing: "0.2px",
+          }}
+        >
+          <span
+            style={{
+              width: "22px",
+              height: "22px",
+              borderRadius: "50%",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "rgba(255, 255, 255, 0.18)",
+              fontSize: "12px",
+            }}
+          >
+            {toast.type === "success" ? "✓" : toast.type === "warning" ? "!" : "✕"}
+          </span>
+          <span>{toast.message}</span>
+        </div>
+      )}
+
+      {/* Fallback Print CSS (40mm roll, 30mm x 20mm stickers, 0.5mm gap) */}
       <style>{`
         .barcode-print-area {
           display: none;
@@ -403,13 +587,13 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
 
         @media print {
           @page {
-            size: 80mm auto;
-            margin: 1.5mm 2mm;
+            size: 40mm 20mm;
+            margin: 0;
           }
 
           html,
           body {
-            width: 80mm;
+            width: 40mm;
             height: auto;
             margin: 0 !important;
             padding: 0 !important;
@@ -430,27 +614,37 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
           .barcode-print-area {
             display: flex !important;
             flex-direction: column;
-            gap: 2mm;
-            width: 76mm;
+            width: 40mm;
+            margin: 0 !important;
+            padding: 0 !important;
             position: static !important;
             background: #fff !important;
             color: #000 !important;
           }
 
           .sticker-label {
-            width: 76mm;
-            min-height: 25mm;
-            padding: 1.5mm 2.5mm;
+            width: 30mm;
+            height: 20mm;
+            margin-left: 7mm;
+            margin-right: auto;
+            padding: 0.5mm 1.2mm 0.3mm 1.2mm;
             box-sizing: border-box;
-            border: 0.3mm dashed #6b7280;
+            border: none;
             display: flex;
             flex-direction: column;
-            justify-content: space-between;
+            justify-content: flex-start !important;
             overflow: hidden;
             page-break-inside: avoid;
             break-inside: avoid;
+            page-break-after: always;
+            break-after: page;
             background: #fff !important;
             color: #000 !important;
+          }
+
+          .sticker-label:last-child {
+            page-break-after: auto;
+            break-after: auto;
           }
         }
       `}</style>
@@ -586,8 +780,8 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
                   color: "#111827",
                 }}
               >
-                <span style={{ fontSize: "11px", color: "#374151" }}>#{idx + 1}</span>
-                <span style={{ fontSize: "14px", fontWeight: 800, color: "#111827" }}>
+                <span style={{ fontSize: "11px", color: "#000" }}>#{idx + 1}</span>
+                <span style={{ fontSize: "14px", fontWeight: 800, color: "#000" }}>
                   {item.modelNumber}
                 </span>
               </div>
@@ -599,19 +793,19 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
                   fontSize: "12px",
                   lineHeight: 1.4,
                   textAlign: "center",
-                  color: "#111827",
+                  color: "#000",
                 }}
               >
                 {item.nameSinhala && (
-                  <div style={{ fontWeight: 700, color: "#111827" }}>
+                  <div style={{ fontWeight: 700, color: "#000000" }}>
                     {item.nameSinhala}
                   </div>
                 )}
                 {item.nameEnglish && (
-                  <div style={{ color: "#111827" }}>{item.nameEnglish}</div>
+                  <div style={{ color: "#000" }}>{item.nameEnglish}</div>
                 )}
-                <div style={{ fontWeight: 800, marginTop: "4px", color: "#111827" }}>
-                  Rs. {Number(item.price || 0).toFixed(2)}
+                <div style={{ fontWeight: 800, marginTop: "4px", color: "#000" }}>
+                  LKR. {Number(item.price || 0).toFixed(2)}
                 </div>
               </div>
             </div>
@@ -654,7 +848,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
                 setPrintModalItem(selectedCard);
                 setSelectedCard(null);
               }}
-              style={{ padding: "10px", background: "#111827", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
+              style={{ padding: "10px", background: "#000", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
             >
               Print
             </button>
@@ -713,47 +907,49 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
             <form onSubmit={handleGenerateDraft} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
               <input
                 type="text"
-                placeholder="Model Number"
+                placeholder="Part Number"
                 value={form.modelNumber}
                 onChange={(e) => setForm({ ...form, modelNumber: e.target.value })}
                 style={{ padding: "9px 10px", border: "1px solid #9ca3af", borderRadius: "4px" }}
               />
               <input
                 type="text"
-                placeholder="Name Sinhala"
+                placeholder="Model"
                 value={form.nameSinhala}
                 onChange={(e) => setForm({ ...form, nameSinhala: e.target.value })}
-                style={{ padding: "9px 10px", border: "1px solid #9ca3af", borderRadius: "4px" }}
+                style={{ padding: "9px 10px", border: "1px solid #000205", borderRadius: "4px" }}
               />
               <input
                 type="text"
                 placeholder="Name English"
                 value={form.nameEnglish}
                 onChange={(e) => setForm({ ...form, nameEnglish: e.target.value })}
-                style={{ padding: "9px 10px", border: "1px solid #9ca3af", borderRadius: "4px" }}
+                style={{ padding: "9px 10px", border: "1px solid #000308", borderRadius: "4px" }}
               />
               <input
                 type="number"
                 step="0.01"
-                placeholder="Price (Rs.)"
+                placeholder="Price (LKR.)"
                 value={form.price}
                 onChange={(e) => setForm({ ...form, price: e.target.value })}
                 style={{ padding: "9px 10px", border: "1px solid #9ca3af", borderRadius: "4px" }}
               />
-              <button
-                type="submit"
-                style={{
-                  padding: "10px",
-                  background: "#dc2626",
-                  color: "#fff",
-                  border: "none",
-                  borderRadius: "4px",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                Generate
-              </button>
+              {!editingId && (
+                <button
+                  type="submit"
+                  style={{
+                    padding: "10px",
+                    background: "#dc2626",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: "4px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Generate
+                </button>
+              )}
             </form>
 
             {draftBarcode && (
@@ -767,7 +963,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
                   }}
                 >
                   <div style={{ textAlign: "center", fontWeight: 700, fontSize: "14px", marginBottom: "8px" }}>
-                    {draftBarcode.modelNumber || "Model Number"}
+                    {draftBarcode.modelNumber || "Part Number"}
                   </div>
                   <BarcodeBars value={draftBarcode.barcode} height={48} />
                   <div
@@ -780,11 +976,11 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
                     }}
                   >
                     <div>
-                      <div style={{ fontWeight: 700 }}>{draftBarcode.nameSinhala || "Name Sinhala"}</div>
+                      <div style={{ fontWeight: 700 }}>{draftBarcode.nameSinhala || "Model"}</div>
                       <div>{draftBarcode.nameEnglish || "Name English"}</div>
                     </div>
                     <div style={{ fontWeight: 800 }}>
-                      Rs. {Number(draftBarcode.price || 0).toFixed(2)}
+                      LKR. {Number(draftBarcode.price || 0).toFixed(2)}
                     </div>
                   </div>
                 </div>
@@ -829,7 +1025,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         </div>
       )}
 
-      {/* Sticker Copies Modal (80mm Roll) */}
+      {/* Sticker Copies Modal (40mm Roll / 30mm x 20mm) */}
       {printModalItem && (
         <div
           onClick={() => setPrintModalItem(null)}
@@ -855,7 +1051,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
               gap: "12px",
             }}
           >
-            <h4 style={{ margin: 0 }}>Print Stickers (80mm Roll)</h4>
+            <h4 style={{ margin: 0 }}>Print Stickers (30mm × 20mm / 40mm Roll)</h4>
             <div style={{ fontSize: "13px", fontWeight: 700 }}>{printModalItem.barcode}</div>
             <input
               type="number"
@@ -900,7 +1096,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         </div>
       )}
 
-      {/* Portal Fallback Print Grid (80mm Roll) */}
+      {/* Portal Fallback Print Grid (40mm Roll / 30mm x 20mm) */}
       {printTarget &&
         createPortal(
           <div ref={printRef} className="barcode-print-area barcode-print-portal">
@@ -908,25 +1104,29 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
               <div key={i} className="sticker-label">
                 <div
                   style={{
-                    fontSize: "9.5px",
+                    fontSize: "6.5px",
                     fontWeight: 700,
                     textAlign: "center",
                     whiteSpace: "nowrap",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
+                    lineHeight: 1.05,
+                    marginBottom: "0.25mm",
                     color: "#000",
                   }}
                 >
                   {printTarget.item.modelNumber || printTarget.item.nameEnglish}
                 </div>
-                <BarcodeBars value={printTarget.item.barcode} height={28} />
+                <BarcodeBars value={printTarget.item.barcode} height={16} forPrint />
                 <div
                   style={{
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "flex-end",
-                    fontSize: "8.5px",
-                    gap: "4px",
+                    fontSize: "5px",
+                    gap: "2px",
+                    lineHeight: 1.05,
+                    marginBottom: "0.35mm",
                     color: "#000",
                   }}
                 >
@@ -937,14 +1137,40 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
                       </div>
                     )}
                     {printTarget.item.nameEnglish && (
-                      <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      <div style={{ fontSize: "4.8px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                         {printTarget.item.nameEnglish}
                       </div>
                     )}
                   </div>
-                  <b style={{ whiteSpace: "nowrap" }}>
-                    Rs.{Number(printTarget.item.price || 0).toFixed(0)}
+                  <b style={{ fontSize: "6px", whiteSpace: "nowrap" }}>
+                    LKR.{Number(printTarget.item.price || 0).toFixed(0)}
                   </b>
+                </div>
+                <div
+                  style={{
+                    marginTop: "auto",
+                    paddingTop: "0.25mm",
+                    borderTop: "0.15mm solid #9ca3af",
+                    textAlign: "center",
+                    lineHeight: 1.08,
+                    transform: "translateY(0.4mm)",
+                    color: "#000",
+                  }}
+                >
+                  {SHOP_FOOTER_LINES.map((line, li) => (
+                    <div
+                      key={li}
+                      style={{
+                        fontSize: "5px",
+                        fontWeight: 800,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {line}
+                    </div>
+                  ))}
                 </div>
               </div>
             ))}
