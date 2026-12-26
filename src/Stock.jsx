@@ -1,8 +1,259 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { db } from "./firebase";
 import { collection, getDocs, doc, getDoc, setDoc } from "firebase/firestore";
 import { showRoundAlert, showRoundConfirm } from "./alerts";
 import "./Stock.css";
+
+// =========================================================================
+// 🔒 DEVELOPER CONTROL: Clear Stock Button (Customer ට toggle / shortcut නැත)
+// true  = Clear Stock button පේනවා
+// false = Clear Stock button සැඟවෙනවා
+// =========================================================================
+const SHOW_CLEAR_STOCK_BUTTON = false;
+// =========================================================================
+
+// Self-contained Camera Barcode Scanner Modal (BarcodeDetector + getUserMedia fallback)
+function CameraScannerModal({ onClose, onDetected }) {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const rafRef = useRef(null);
+  const [statusText, setStatusText] = useState("Camera open වෙමින් පවතී...");
+  const [manualCode, setManualCode] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    const stopScanner = () => {
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
+      }
+    };
+
+    const startScanner = async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (active) {
+          setStatusText("මෙම browser එකේ camera access නැත. Code එක manual දමන්න.");
+        }
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false,
+        });
+        if (!active) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          try {
+            await videoRef.current.play();
+          } catch (playErr) {
+            if (playErr?.name !== "AbortError") {
+              console.error("Video play error:", playErr);
+            }
+          }
+        }
+
+        const hasBarcodeDetector =
+          typeof window !== "undefined" && "BarcodeDetector" in window;
+        if (!hasBarcodeDetector) {
+          if (active) {
+            setStatusText(
+              "Camera open වුණා. Auto-detect නැත්නම් code එක type කරන්න."
+            );
+          }
+          return;
+        }
+
+        const detector = new window.BarcodeDetector({
+          formats: [
+            "code_128",
+            "code_39",
+            "code_93",
+            "ean_13",
+            "ean_8",
+            "upc_a",
+            "upc_e",
+            "qr_code",
+          ],
+        });
+
+        if (active) {
+          setStatusText("Barcode එක camera ඉදිරියට අල්ලන්න...");
+        }
+
+        const scanFrame = async () => {
+          if (!active) return;
+          try {
+            if (videoRef.current && videoRef.current.readyState >= 2) {
+              const codes = await detector.detect(videoRef.current);
+              if (codes && codes.length > 0) {
+                const rawValue = String(codes[0].rawValue || "").trim();
+                if (rawValue) {
+                  stopScanner();
+                  onDetected(rawValue);
+                  return;
+                }
+              }
+            }
+          } catch {
+            // Frame scan error ignore
+          }
+          rafRef.current = requestAnimationFrame(scanFrame);
+        };
+
+        rafRef.current = requestAnimationFrame(scanFrame);
+      } catch (err) {
+        console.error("Camera scanner error:", err);
+        if (active) {
+          setStatusText(
+            "Camera permission ලැබුණේ නෑ හෝ camera busy. Code එක manual දමන්න."
+          );
+        }
+      }
+    };
+
+    startScanner();
+
+    return () => {
+      active = false;
+      stopScanner();
+    };
+  }, [onDetected]);
+
+  const handleManualSubmit = (e) => {
+    e.preventDefault();
+    const clean = manualCode.trim();
+    if (clean) onDetected(clean);
+  };
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.85)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        zIndex: 2000,
+        padding: "16px",
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        style={{
+          background: "#18181b",
+          color: "#fff",
+          borderRadius: "10px",
+          padding: "18px",
+          width: "100%",
+          maxWidth: "420px",
+          boxShadow: "0 18px 40px rgba(0,0,0,0.65)",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: "10px",
+          }}
+        >
+          <h3 style={{ margin: 0, fontSize: "17px" }}>Scan Barcode</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              background: "#ef4444",
+              color: "#fff",
+              border: "none",
+              borderRadius: "4px",
+              padding: "6px 12px",
+              fontWeight: "bold",
+              cursor: "pointer",
+            }}
+          >
+            Close
+          </button>
+        </div>
+
+        <div
+          style={{
+            background: "#000",
+            borderRadius: "8px",
+            overflow: "hidden",
+            aspectRatio: "4 / 3",
+            marginBottom: "10px",
+          }}
+        >
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+              display: "block",
+            }}
+          />
+        </div>
+
+        <div
+          style={{ fontSize: "13px", color: "#d4d4d8", marginBottom: "12px" }}
+        >
+          {statusText}
+        </div>
+
+        <form onSubmit={handleManualSubmit} style={{ display: "flex", gap: "8px" }}>
+          <input
+            type="text"
+            value={manualCode}
+            onChange={(e) => setManualCode(e.target.value)}
+            placeholder="Manual barcode..."
+            style={{
+              flex: 1,
+              padding: "8px 10px",
+              borderRadius: "4px",
+              border: "1px solid #52525b",
+              background: "#27272a",
+              color: "#fff",
+            }}
+          />
+          <button
+            type="submit"
+            style={{
+              background: "#22c55e",
+              color: "#000",
+              border: "none",
+              borderRadius: "4px",
+              padding: "8px 14px",
+              fontWeight: "bold",
+              cursor: "pointer",
+            }}
+          >
+            Use
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
 
 export default function Stock() {
   const [stockList, setStockList] = useState([]);
@@ -11,16 +262,13 @@ export default function Stock() {
   const [showSearchBox, setShowSearchBox] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
 
-  // =========================================================================
-  // 🔘 Clear Stock බොත්තම පෙන්වීම සහ සඟවීම පාලනය කිරීම (Show / Hide Control)
-  // =========================================================================
-  const showClearStockButton = true;
-  // =========================================================================
-
   // Search Item Modal States
   const [showItemSearchModal, setShowItemSearchModal] = useState(false);
   const [itemBarcodeQuery, setItemBarcodeQuery] = useState("");
   const [searchResultModal, setSearchResultModal] = useState(null);
+
+  // Camera scanner target: null | "stockBar" | "searchModal"
+  const [scannerTarget, setScannerTarget] = useState(null);
 
   useEffect(() => {
     calculateStock();
@@ -186,17 +434,16 @@ export default function Stock() {
     calculateStock();
   };
 
-  const handleSearchChange = (e) => {
-    const value = e.target.value;
+  const applyStockFilter = (value, sourceList = stockList) => {
     setSearchQuery(value);
 
     if (!value.trim()) {
-      setFilteredStock(stockList);
+      setFilteredStock(sourceList);
       return;
     }
 
     const queryText = value.toLowerCase();
-    const filtered = stockList.filter(
+    const filtered = sourceList.filter(
       (item) =>
         item.barcode.toLowerCase().includes(queryText) ||
         item.itemNameEn.toLowerCase().includes(queryText) ||
@@ -206,9 +453,13 @@ export default function Stock() {
     setFilteredStock(filtered);
   };
 
-  const handleExecuteItemSearch = async (e) => {
-    e.preventDefault();
-    if (!itemBarcodeQuery.trim()) {
+  const handleSearchChange = (e) => {
+    applyStockFilter(e.target.value);
+  };
+
+  const runItemBarcodeSearch = async (rawCode) => {
+    const trimmed = String(rawCode || "").trim();
+    if (!trimmed) {
       await showRoundAlert({
         icon: "warning",
         title: "දැනුම්දීමයි",
@@ -218,7 +469,7 @@ export default function Stock() {
     }
 
     const foundItem = stockList.find(
-      (item) => item.barcode.toLowerCase() === itemBarcodeQuery.trim().toLowerCase()
+      (item) => item.barcode.toLowerCase() === trimmed.toLowerCase()
     );
 
     if (foundItem) {
@@ -235,12 +486,56 @@ export default function Stock() {
     setShowItemSearchModal(false);
   };
 
+  const handleExecuteItemSearch = async (e) => {
+    e.preventDefault();
+    await runItemBarcodeSearch(itemBarcodeQuery);
+  };
+
+  const openCameraScanner = async (target) => {
+    const isLocalhost =
+      typeof window !== "undefined" &&
+      (window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1");
+
+    if (
+      typeof window !== "undefined" &&
+      !window.isSecureContext &&
+      !isLocalhost
+    ) {
+      await showRoundAlert({
+        icon: "warning",
+        title: "HTTPS අවශ්‍යයි",
+        text: "Camera scanner වැඩ කිරීමට HTTPS හෝ localhost අවශ්‍යයි.",
+      });
+      return;
+    }
+    setScannerTarget(target);
+  };
+
+  const handleScannedCode = useCallback(
+    (scannedCode) => {
+      const clean = String(scannedCode || "").trim();
+      const target = scannerTarget;
+      setScannerTarget(null);
+      if (!clean) return;
+
+      if (target === "stockBar") {
+        setShowSearchBox(true);
+        applyStockFilter(clean);
+      } else if (target === "searchModal") {
+        setItemBarcodeQuery(clean);
+        runItemBarcodeSearch(clean);
+      }
+    },
+    [scannerTarget, stockList]
+  );
+
   return (
     <div className="st-main-container" style={{ width: "100%" }}>
       <div className="st-content-wrapper" style={{ width: "100%" }}>
-        <div className="st-header-bar">
+        <div className="st-header-bar" style={{ flexWrap: "wrap", gap: "10px" }}>
           <h2 className="st-title">Stock</h2>
-          <div className="st-btn-group">
+          <div className="st-btn-group" style={{ flexWrap: "wrap" }}>
             <button className="st-btn-refresh" onClick={handleRefresh}>
               Refresh
             </button>
@@ -262,8 +557,9 @@ export default function Stock() {
             >
               Search Item
             </button>
-            {showClearStockButton && (
+            {SHOW_CLEAR_STOCK_BUTTON && (
               <button
+                type="button"
                 onClick={handleClearStock}
                 disabled={resetLoading}
                 style={{
@@ -282,25 +578,64 @@ export default function Stock() {
           </div>
         </div>
 
-        {/* Search Stock Input Bar */}
+        {/* Search Stock Input Bar (Image 2) */}
         {showSearchBox && (
-          <div className="st-search-box-popup">
-            <input
-              type="text"
-              placeholder="Type Barcode or Item Name (Sinhala/English)..."
-              value={searchQuery}
-              onChange={handleSearchChange}
-              autoFocus
+          <div
+            className="st-search-box-popup"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "10px",
+              flexWrap: "wrap",
+            }}
+          >
+            <div
               style={{
-                padding: "8px 12px",
-                width: "320px",
+                display: "flex",
+                alignItems: "center",
+                width: "360px",
+                maxWidth: "100%",
                 borderRadius: "4px",
                 border: "1px solid #ccc",
                 background: "#222",
-                color: "#fff",
-                outline: "none",
+                overflow: "hidden",
               }}
-            />
+            >
+              <input
+                type="text"
+                placeholder="Type Barcode or Item Name (Sinhala/English)..."
+                value={searchQuery}
+                onChange={handleSearchChange}
+                autoFocus
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: "8px 12px",
+                  border: "none",
+                  background: "#222",
+                  color: "#fff",
+                  outline: "none",
+                }}
+              />
+              <button
+                type="button"
+                className="mobile-cam-btn"
+                onClick={() => openCameraScanner("stockBar")}
+                title="Scan Barcode with Camera"
+                aria-label="Scan Barcode with Camera"
+                style={{
+                  background: "#1f2937",
+                  color: "#fff",
+                  border: "none",
+                  borderLeft: "1px solid #444",
+                  padding: "8px 12px",
+                  fontSize: "15px",
+                  cursor: "pointer",
+                }}
+              >
+                📷
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -309,7 +644,6 @@ export default function Stock() {
                 setShowSearchBox(false);
               }}
               style={{
-                marginLeft: "10px",
                 padding: "8px 12px",
                 background: "#ccc",
                 color: "#000",
@@ -324,7 +658,7 @@ export default function Stock() {
           </div>
         )}
 
-        {/* POPUP 1: Search Item Modal */}
+        {/* POPUP 1: Search Item Modal (Image 3) */}
         {showItemSearchModal && (
           <div className="st-modal-overlay">
             <div className="st-modal-card">
@@ -332,13 +666,53 @@ export default function Stock() {
               <form onSubmit={handleExecuteItemSearch}>
                 <div className="st-modal-input-group">
                   <label>Search Item</label>
-                  <input
-                    type="text"
-                    value={itemBarcodeQuery}
-                    onChange={(e) => setItemBarcodeQuery(e.target.value)}
-                    placeholder="Enter Barcode..."
-                    autoFocus
-                  />
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      background: "#fff",
+                      border: "1px solid #777",
+                      borderRadius: "2px",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <input
+                      type="text"
+                      value={itemBarcodeQuery}
+                      onChange={(e) => setItemBarcodeQuery(e.target.value)}
+                      placeholder="Enter Barcode..."
+                      autoFocus
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        padding: "8px",
+                        background: "#fff",
+                        border: "none",
+                        fontSize: "16px",
+                        outline: "none",
+                        color: "#000",
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="mobile-cam-btn"
+                      onClick={() => openCameraScanner("searchModal")}
+                      title="Scan Barcode with Camera"
+                      aria-label="Scan Barcode with Camera"
+                      style={{
+                        background: "#1f2937",
+                        color: "#fff",
+                        border: "none",
+                        padding: "8px 12px",
+                        fontSize: "15px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      📷
+                    </button>
+                  </div>
                 </div>
                 <div className="st-modal-btn-row">
                   <button type="submit" className="st-modal-btn-blue">
@@ -438,6 +812,14 @@ export default function Stock() {
           </table>
         </div>
       </div>
+
+      {/* Camera Barcode Scanner Modal */}
+      {scannerTarget && (
+        <CameraScannerModal
+          onClose={() => setScannerTarget(null)}
+          onDetected={handleScannedCode}
+        />
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { db } from "./firebase";
 import {
   collection,
@@ -12,16 +12,255 @@ import {
 import { showRoundAlert } from "./alerts";
 import "./Stock.css";
 
+// Leading zeros (004, 033) ignore කරලා Invoice No numeric value එකෙන් sort කිරීමට
+const parseInvoiceNo = (val) => {
+  const digits = String(val ?? "").replace(/\D+/g, "");
+  if (!digits) return 0;
+  const num = Number(digits);
+  return Number.isNaN(num) ? 0 : num;
+};
+
+// Self-contained Camera Barcode Scanner Modal (BarcodeDetector + getUserMedia fallback)
+function CameraScannerModal({ onClose, onDetected }) {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const rafRef = useRef(null);
+  const [statusText, setStatusText] = useState("Camera open වෙමින් පවතී...");
+  const [manualCode, setManualCode] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    const stopScanner = () => {
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+    };
+
+    const startScanner = async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (active) {
+          setStatusText("මෙම browser එකේ camera access නැත. Code එක manual දමන්න.");
+        }
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false,
+        });
+        if (!active) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+
+        const hasBarcodeDetector = typeof window !== "undefined" && "BarcodeDetector" in window;
+        if (!hasBarcodeDetector) {
+          if (active) {
+            setStatusText("Camera open වුණා. Auto-detect නැත්නම් code එක type කරන්න.");
+          }
+          return;
+        }
+
+        const detector = new window.BarcodeDetector({
+          formats: [
+            "code_128",
+            "code_39",
+            "code_93",
+            "ean_13",
+            "ean_8",
+            "upc_a",
+            "upc_e",
+            "qr_code",
+          ],
+        });
+
+        if (active) {
+          setStatusText("Barcode එක camera ඉදිරියට අල්ලන්න...");
+        }
+
+        const scanFrame = async () => {
+          if (!active) return;
+          try {
+            if (videoRef.current && videoRef.current.readyState >= 2) {
+              const codes = await detector.detect(videoRef.current);
+              if (codes && codes.length > 0) {
+                const rawValue = String(codes[0].rawValue || "").trim();
+                if (rawValue) {
+                  stopScanner();
+                  onDetected(rawValue);
+                  return;
+                }
+              }
+            }
+          } catch {
+            // Frame scan error ignore
+          }
+          rafRef.current = requestAnimationFrame(scanFrame);
+        };
+
+        rafRef.current = requestAnimationFrame(scanFrame);
+      } catch (err) {
+        console.error("Camera scanner error:", err);
+        if (active) {
+          setStatusText("Camera permission ලැබුණේ නෑ හෝ camera busy. Code එක manual දමන්න.");
+        }
+      }
+    };
+
+    startScanner();
+
+    return () => {
+      active = false;
+      stopScanner();
+    };
+  }, [onDetected]);
+
+  const handleManualSubmit = (e) => {
+    e.preventDefault();
+    const clean = manualCode.trim();
+    if (clean) onDetected(clean);
+  };
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.85)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        zIndex: 2000,
+        padding: "16px",
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        style={{
+          background: "#18181b",
+          color: "#fff",
+          borderRadius: "10px",
+          padding: "18px",
+          width: "100%",
+          maxWidth: "420px",
+          boxShadow: "0 18px 40px rgba(0,0,0,0.65)",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: "10px",
+          }}
+        >
+          <h3 style={{ margin: 0, fontSize: "17px" }}>Scan Barcode</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              background: "#ef4444",
+              color: "#fff",
+              border: "none",
+              borderRadius: "4px",
+              padding: "6px 12px",
+              fontWeight: "bold",
+              cursor: "pointer",
+            }}
+          >
+            Close
+          </button>
+        </div>
+
+        <div
+          style={{
+            background: "#000",
+            borderRadius: "8px",
+            overflow: "hidden",
+            aspectRatio: "4 / 3",
+            marginBottom: "10px",
+          }}
+        >
+          <video
+  ref={videoRef}
+  autoPlay
+  playsInline
+  muted
+  style={{
+    width: "100%",
+    height: "100%",
+    objectFit: "contain",
+    display: "block",
+  }}
+/>
+        </div>
+
+        <div style={{ fontSize: "13px", color: "#d4d4d8", marginBottom: "12px" }}>
+          {statusText}
+        </div>
+
+        <form onSubmit={handleManualSubmit} style={{ display: "flex", gap: "8px" }}>
+          <input
+            type="text"
+            value={manualCode}
+            onChange={(e) => setManualCode(e.target.value)}
+            placeholder="Manual barcode..."
+            style={{
+              flex: 1,
+              padding: "8px 10px",
+              borderRadius: "4px",
+              border: "1px solid #52525b",
+              background: "#27272a",
+              color: "#fff",
+            }}
+          />
+          <button
+            type="submit"
+            style={{
+              background: "#22c55e",
+              color: "#000",
+              border: "none",
+              borderRadius: "4px",
+              padding: "8px 14px",
+              fontWeight: "bold",
+              cursor: "pointer",
+            }}
+          >
+            Use
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 export default function Purchases() {
   const [purchasesList, setPurchasesList] = useState([]);
   const [productsMap, setProductsMap] = useState({});
   const [showModal, setShowModal] = useState(false);
+  const [sortDirection, setSortDirection] = useState("asc"); // "asc" | "desc"
 
   // Search Item Modal states
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [searchBarcode, setSearchBarcode] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [hasSearched, setHasSearched] = useState(false);
+
+  // Camera scanner target: null | "purchase" | "search"
+  const [scannerTarget, setScannerTarget] = useState(null);
 
   // Form එකේ ඉන්පුට් සඳහා අවශ්‍ය State ටික
   const [invoiceNo, setInvoiceNo] = useState("");
@@ -66,6 +305,29 @@ export default function Purchases() {
     }
   };
 
+  // Invoice No පිළිවෙළට sort කළ list එක
+  const sortedPurchasesList = useMemo(() => {
+    const copy = [...purchasesList];
+    copy.sort((a, b) => {
+      const numA = parseInvoiceNo(a.invoiceNo);
+      const numB = parseInvoiceNo(b.invoiceNo);
+      if (numA !== numB) {
+        return sortDirection === "asc" ? numA - numB : numB - numA;
+      }
+      const rawCmp = String(a.invoiceNo ?? "").localeCompare(
+        String(b.invoiceNo ?? ""),
+        undefined,
+        { numeric: true }
+      );
+      return sortDirection === "asc" ? rawCmp : -rawCmp;
+    });
+    return copy;
+  }, [purchasesList, sortDirection]);
+
+  const toggleInvoiceSort = () => {
+    setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
+  };
+
   // Search Modal එක Open කිරීම
   const handleOpenSearchModal = () => {
     setSearchBarcode("");
@@ -75,9 +337,8 @@ export default function Purchases() {
   };
 
   // Barcode එකෙන් Purchase History සෙවීම
-  const handleSearchByBarcode = async (e) => {
-    if (e) e.preventDefault();
-    const trimmedCode = searchBarcode.trim();
+  const runSearchByBarcode = async (rawCode) => {
+    const trimmedCode = String(rawCode || "").trim();
 
     if (!trimmedCode) {
       await showRoundAlert({
@@ -124,15 +385,55 @@ export default function Purchases() {
     }
   };
 
-  // Barcode එක ටයිප් කරන විට අදාළ Item Name එක ඔටෝ සෙවීම
-  const handleBarcodeChange = (e) => {
-    const code = e.target.value;
-    setBarcode(code);
-    const trimmedCode = code.trim();
+  const handleSearchByBarcode = async (e) => {
+    if (e) e.preventDefault();
+    await runSearchByBarcode(searchBarcode);
+  };
+
+  const applyBarcodeValue = (code) => {
+    const val = String(code || "");
+    setBarcode(val);
+    const trimmedCode = val.trim();
     if (productsMap[trimmedCode]) {
       setItemName(productsMap[trimmedCode]);
     } else {
       setItemName("");
+    }
+  };
+
+  // Barcode එක ටයිප් කරන විට අදාළ Item Name එක ඔටෝ සෙවීම
+  const handleBarcodeChange = (e) => {
+    applyBarcodeValue(e.target.value);
+  };
+
+  const openCameraScanner = async (target) => {
+    const isLocalhost =
+      typeof window !== "undefined" &&
+      (window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1");
+
+    if (typeof window !== "undefined" && !window.isSecureContext && !isLocalhost) {
+      await showRoundAlert({
+        icon: "warning",
+        title: "HTTPS අවශ්‍යයි",
+        text: "Camera scanner වැඩ කිරීමට HTTPS හෝ localhost අවශ්‍යයි.",
+      });
+      return;
+    }
+    setScannerTarget(target);
+  };
+
+  const handleScannedCode = (scannedCode) => {
+    const clean = String(scannedCode || "").trim();
+    const target = scannerTarget;
+    setScannerTarget(null);
+    if (!clean) return;
+
+    if (target === "purchase") {
+      applyBarcodeValue(clean);
+    } else if (target === "search") {
+      setSearchBarcode(clean);
+      runSearchByBarcode(clean);
     }
   };
 
@@ -177,7 +478,7 @@ export default function Purchases() {
         remark,
       });
 
-      // 🌟 2. Products collection එකේ ඇති අදාළ භාණ්ඩයේ cost එකත් මෙම නව මිලට Update කිරීම
+      // 2. Products collection එකේ ඇති අදාළ භාණ්ඩයේ cost එකත් මෙම නව මිලට Update කිරීම
       const q = query(
         collection(db, "products"),
         where("upc_code", "==", trimmedBarcode)
@@ -210,7 +511,6 @@ export default function Purchases() {
   };
 
   return (
-    // මෙහි Sidebar කම්පොනන්ට් එක අයින් කර ඇත (App.jsx මඟින් පාලනය වන බැවින් Duplicate වීම වැළකේ)
     <div style={{ width: "100%", color: "#fff" }}>
       {/* ඉහළ ශීර්ෂය සහ බොත්තම් */}
       <div
@@ -218,6 +518,8 @@ export default function Purchases() {
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
+          flexWrap: "wrap",
+          gap: "10px",
           background: "#262626",
           padding: "15px 20px",
           borderRadius: "6px",
@@ -225,7 +527,7 @@ export default function Purchases() {
         }}
       >
         <h2 style={{ margin: 0 }}>Purches Products</h2>
-        <div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
           <button
             onClick={() => setShowModal(true)}
             style={{
@@ -236,7 +538,6 @@ export default function Purchases() {
               fontWeight: "bold",
               borderRadius: "4px",
               cursor: "pointer",
-              marginRight: "10px",
             }}
           >
             Purches Item
@@ -276,8 +577,17 @@ export default function Purchases() {
         >
           <thead>
             <tr style={{ background: "#111" }}>
-              <th style={{ padding: "12px", borderBottom: "1px solid #444" }}>
-                Invoice No
+              <th
+                onClick={toggleInvoiceSort}
+                title="Click to sort by Invoice No"
+                style={{
+                  padding: "12px",
+                  borderBottom: "1px solid #444",
+                  cursor: "pointer",
+                  userSelect: "none",
+                }}
+              >
+                Invoice No {sortDirection === "asc" ? "▲" : "▼"}
               </th>
               <th style={{ padding: "12px", borderBottom: "1px solid #444" }}>
                 Invoice Date
@@ -303,57 +613,38 @@ export default function Purchases() {
             </tr>
           </thead>
           <tbody>
-            {purchasesList.length > 0 ? (
-              purchasesList.map((item, index) => (
+            {sortedPurchasesList.length > 0 ? (
+              sortedPurchasesList.map((item, index) => (
                 <tr key={item.id || index}>
-                  <td
-                    style={{ padding: "12px", borderBottom: "1px solid #444" }}
-                  >
+                  <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
                     {item.invoiceNo}
                   </td>
-                  <td
-                    style={{ padding: "12px", borderBottom: "1px solid #444" }}
-                  >
+                  <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
                     {item.invoiceDate}
                   </td>
-                  <td
-                    style={{ padding: "12px", borderBottom: "1px solid #444" }}
-                  >
+                  <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
                     {item.barcode}
                   </td>
-                  <td
-                    style={{ padding: "12px", borderBottom: "1px solid #444" }}
-                  >
+                  <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
                     {item.itemName}
                   </td>
-                  <td
-                    style={{ padding: "12px", borderBottom: "1px solid #444" }}
-                  >
+                  <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
                     {item.price}
                   </td>
-                  <td
-                    style={{ padding: "12px", borderBottom: "1px solid #444" }}
-                  >
+                  <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
                     {item.qty}
                   </td>
-                  <td
-                    style={{ padding: "12px", borderBottom: "1px solid #444" }}
-                  >
+                  <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
                     {item.total}
                   </td>
-                  <td
-                    style={{ padding: "12px", borderBottom: "1px solid #444" }}
-                  >
+                  <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
                     {item.remark}
                   </td>
                 </tr>
               ))
             ) : (
               <tr>
-                <td
-                  colSpan="8"
-                  style={{ textAlign: "center", padding: "20px" }}
-                >
+                <td colSpan="8" style={{ textAlign: "center", padding: "20px" }}>
                   No purchases found.
                 </td>
               </tr>
@@ -362,7 +653,7 @@ export default function Purchases() {
         </table>
       </div>
 
-      {/* 🔍 Search Item Pop-up Modal Box */}
+      {/* Search Item Pop-up Modal Box */}
       {showSearchModal && (
         <div
           style={{
@@ -426,25 +717,55 @@ export default function Purchases() {
                 >
                   Search Item
                 </label>
-                <input
-                  id="purchase-search-barcode"
-                  type="text"
-                  value={searchBarcode}
-                  onChange={(e) => setSearchBarcode(e.target.value)}
-                  placeholder="Enter Barcode..."
-                  autoFocus
+
+                <div
                   style={{
                     flex: 1,
                     minWidth: "220px",
-                    padding: "10px 12px",
-                    fontSize: "16px",
+                    display: "flex",
+                    alignItems: "center",
                     background: "#fff",
-                    color: "#111",
                     border: "1px solid #888",
-                    borderRadius: "2px",
-                    outline: "none",
+                    borderRadius: "4px",
+                    overflow: "hidden",
                   }}
-                />
+                >
+                  <input
+                    id="purchase-search-barcode"
+                    type="text"
+                    value={searchBarcode}
+                    onChange={(e) => setSearchBarcode(e.target.value)}
+                    placeholder="Enter Barcode..."
+                    autoFocus
+                    style={{
+                      flex: 1,
+                      padding: "10px 12px",
+                      fontSize: "16px",
+                      background: "#fff",
+                      color: "#111",
+                      border: "none",
+                      outline: "none",
+                      minWidth: 0,
+                    }}
+                  />
+                  <button
+  type="button"
+  className="mobile-cam-btn"
+  onClick={() => openCameraScanner("search")}
+  title="Scan Barcode with Camera"
+  aria-label="Scan Barcode with Camera"
+  style={{
+    background: "#1f2937",
+    color: "#fff",
+    border: "none",
+    padding: "10px 12px",
+    fontSize: "16px",
+    cursor: "pointer",
+  }}
+>
+  📷
+</button>
+                </div>
               </div>
 
               <div
@@ -542,52 +863,22 @@ export default function Purchases() {
                   >
                     <thead>
                       <tr style={{ background: "#111" }}>
-                        <th
-                          style={{
-                            padding: "10px",
-                            borderBottom: "1px solid #444",
-                          }}
-                        >
+                        <th style={{ padding: "10px", borderBottom: "1px solid #444" }}>
                           Invoice No
                         </th>
-                        <th
-                          style={{
-                            padding: "10px",
-                            borderBottom: "1px solid #444",
-                          }}
-                        >
+                        <th style={{ padding: "10px", borderBottom: "1px solid #444" }}>
                           Purchase Date
                         </th>
-                        <th
-                          style={{
-                            padding: "10px",
-                            borderBottom: "1px solid #444",
-                          }}
-                        >
+                        <th style={{ padding: "10px", borderBottom: "1px solid #444" }}>
                           Qty
                         </th>
-                        <th
-                          style={{
-                            padding: "10px",
-                            borderBottom: "1px solid #444",
-                          }}
-                        >
+                        <th style={{ padding: "10px", borderBottom: "1px solid #444" }}>
                           Purchase Price
                         </th>
-                        <th
-                          style={{
-                            padding: "10px",
-                            borderBottom: "1px solid #444",
-                          }}
-                        >
+                        <th style={{ padding: "10px", borderBottom: "1px solid #444" }}>
                           Total
                         </th>
-                        <th
-                          style={{
-                            padding: "10px",
-                            borderBottom: "1px solid #444",
-                          }}
-                        >
+                        <th style={{ padding: "10px", borderBottom: "1px solid #444" }}>
                           Remark
                         </th>
                       </tr>
@@ -595,28 +886,13 @@ export default function Purchases() {
                     <tbody>
                       {searchResults.map((row, idx) => (
                         <tr key={row.id || idx}>
-                          <td
-                            style={{
-                              padding: "10px",
-                              borderBottom: "1px solid #333",
-                            }}
-                          >
+                          <td style={{ padding: "10px", borderBottom: "1px solid #333" }}>
                             {row.invoiceNo}
                           </td>
-                          <td
-                            style={{
-                              padding: "10px",
-                              borderBottom: "1px solid #333",
-                            }}
-                          >
+                          <td style={{ padding: "10px", borderBottom: "1px solid #333" }}>
                             {row.invoiceDate}
                           </td>
-                          <td
-                            style={{
-                              padding: "10px",
-                              borderBottom: "1px solid #333",
-                            }}
-                          >
+                          <td style={{ padding: "10px", borderBottom: "1px solid #333" }}>
                             {row.qty}
                           </td>
                           <td
@@ -629,20 +905,10 @@ export default function Purchases() {
                           >
                             {row.price}
                           </td>
-                          <td
-                            style={{
-                              padding: "10px",
-                              borderBottom: "1px solid #333",
-                            }}
-                          >
+                          <td style={{ padding: "10px", borderBottom: "1px solid #333" }}>
                             {row.total}
                           </td>
-                          <td
-                            style={{
-                              padding: "10px",
-                              borderBottom: "1px solid #333",
-                            }}
-                          >
+                          <td style={{ padding: "10px", borderBottom: "1px solid #333" }}>
                             {row.remark || "-"}
                           </td>
                         </tr>
@@ -670,6 +936,8 @@ export default function Purchases() {
             justifyContent: "center",
             alignItems: "center",
             zIndex: 1000,
+            padding: "16px",
+            boxSizing: "border-box",
           }}
         >
           <div
@@ -678,8 +946,12 @@ export default function Purchases() {
               padding: "30px",
               borderRadius: "10px",
               width: "480px",
+              maxWidth: "100%",
+              maxHeight: "92vh",
+              overflowY: "auto",
               boxShadow: "0 15px 30px rgba(0,0,0,0.5)",
               color: "#fff",
+              boxSizing: "border-box",
             }}
           >
             <h2
@@ -694,16 +966,8 @@ export default function Purchases() {
             </h2>
 
             <form onSubmit={handleSave}>
-              <div
-                style={{
-                  display: "flex",
-                  marginBottom: "12px",
-                  alignItems: "center",
-                }}
-              >
-                <label
-                  style={{ width: "130px", fontWeight: "bold", color: "#000" }}
-                >
+              <div style={{ display: "flex", marginBottom: "12px", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                <label style={{ width: "130px", fontWeight: "bold", color: "#000" }}>
                   Invoice No
                 </label>
                 <input
@@ -712,6 +976,7 @@ export default function Purchases() {
                   onChange={(e) => setInvoiceNo(e.target.value)}
                   style={{
                     flex: 1,
+                    minWidth: "180px",
                     padding: "8px",
                     background: "#333",
                     color: "#fff",
@@ -722,16 +987,8 @@ export default function Purchases() {
                 />
               </div>
 
-              <div
-                style={{
-                  display: "flex",
-                  marginBottom: "12px",
-                  alignItems: "center",
-                }}
-              >
-                <label
-                  style={{ width: "130px", fontWeight: "bold", color: "#000" }}
-                >
+              <div style={{ display: "flex", marginBottom: "12px", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                <label style={{ width: "130px", fontWeight: "bold", color: "#000" }}>
                   Invoice Date
                 </label>
                 <input
@@ -740,6 +997,7 @@ export default function Purchases() {
                   onChange={(e) => setInvoiceDate(e.target.value)}
                   style={{
                     flex: 1,
+                    minWidth: "180px",
                     padding: "8px",
                     background: "#333",
                     color: "#fff",
@@ -749,45 +1007,59 @@ export default function Purchases() {
                 />
               </div>
 
-              <div
-                style={{
-                  display: "flex",
-                  marginBottom: "12px",
-                  alignItems: "center",
-                }}
-              >
-                <label
-                  style={{ width: "130px", fontWeight: "bold", color: "#000" }}
-                >
+              <div style={{ display: "flex", marginBottom: "12px", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                <label style={{ width: "130px", fontWeight: "bold", color: "#000" }}>
                   Barcode
                 </label>
-                <input
-                  type="text"
-                  value={barcode}
-                  onChange={handleBarcodeChange}
-                  placeholder="Enter Barcode..."
+                <div
                   style={{
                     flex: 1,
-                    padding: "8px",
+                    minWidth: "180px",
+                    display: "flex",
+                    alignItems: "center",
                     background: "#333",
-                    color: "#fff",
-                    border: "none",
                     borderRadius: "4px",
+                    overflow: "hidden",
                   }}
-                  required
-                />
+                >
+                  <input
+                    type="text"
+                    value={barcode}
+                    onChange={handleBarcodeChange}
+                    placeholder="Enter Barcode..."
+                    style={{
+                      flex: 1,
+                      padding: "8px",
+                      background: "#333",
+                      color: "#fff",
+                      border: "none",
+                      outline: "none",
+                      minWidth: 0,
+                    }}
+                    required
+                  />
+                  <button
+  type="button"
+  className="mobile-cam-btn"
+  onClick={() => openCameraScanner("purchase")}
+  title="Scan Barcode with Camera"
+  aria-label="Scan Barcode with Camera"
+  style={{
+    background: "#111827",
+    color: "#fff",
+    border: "none",
+    padding: "8px 11px",
+    fontSize: "15px",
+    cursor: "pointer",
+  }}
+>
+  📷
+</button>
+                </div>
               </div>
 
-              <div
-                style={{
-                  display: "flex",
-                  marginBottom: "12px",
-                  alignItems: "center",
-                }}
-              >
-                <label
-                  style={{ width: "130px", fontWeight: "bold", color: "#000" }}
-                >
+              <div style={{ display: "flex", marginBottom: "12px", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                <label style={{ width: "130px", fontWeight: "bold", color: "#000" }}>
                   Item Name
                 </label>
                 <input
@@ -797,6 +1069,7 @@ export default function Purchases() {
                   placeholder="Auto-filled..."
                   style={{
                     flex: 1,
+                    minWidth: "180px",
                     padding: "8px",
                     background: "#444",
                     color: "#fff",
@@ -806,16 +1079,8 @@ export default function Purchases() {
                 />
               </div>
 
-              <div
-                style={{
-                  display: "flex",
-                  marginBottom: "12px",
-                  alignItems: "center",
-                }}
-              >
-                <label
-                  style={{ width: "130px", fontWeight: "bold", color: "#000" }}
-                >
+              <div style={{ display: "flex", marginBottom: "12px", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                <label style={{ width: "130px", fontWeight: "bold", color: "#000" }}>
                   Price
                 </label>
                 <input
@@ -824,6 +1089,7 @@ export default function Purchases() {
                   onChange={(e) => setPrice(e.target.value)}
                   style={{
                     flex: 1,
+                    minWidth: "180px",
                     padding: "8px",
                     background: "#333",
                     color: "#fff",
@@ -834,16 +1100,8 @@ export default function Purchases() {
                 />
               </div>
 
-              <div
-                style={{
-                  display: "flex",
-                  marginBottom: "12px",
-                  alignItems: "center",
-                }}
-              >
-                <label
-                  style={{ width: "130px", fontWeight: "bold", color: "#000" }}
-                >
+              <div style={{ display: "flex", marginBottom: "12px", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                <label style={{ width: "130px", fontWeight: "bold", color: "#000" }}>
                   Qty
                 </label>
                 <input
@@ -852,6 +1110,7 @@ export default function Purchases() {
                   onChange={(e) => setQty(e.target.value)}
                   style={{
                     flex: 1,
+                    minWidth: "180px",
                     padding: "8px",
                     background: "#333",
                     color: "#fff",
@@ -862,13 +1121,7 @@ export default function Purchases() {
                 />
               </div>
 
-              <div
-                style={{
-                  display: "flex",
-                  marginBottom: "20px",
-                  alignItems: "flex-start",
-                }}
-              >
+              <div style={{ display: "flex", marginBottom: "20px", alignItems: "flex-start", flexWrap: "wrap", gap: "6px" }}>
                 <label
                   style={{
                     width: "130px",
@@ -885,6 +1138,7 @@ export default function Purchases() {
                   rows="3"
                   style={{
                     flex: 1,
+                    minWidth: "180px",
                     padding: "8px",
                     background: "#333",
                     color: "#fff",
@@ -954,6 +1208,14 @@ export default function Purchases() {
             </form>
           </div>
         </div>
+      )}
+
+      {/* 📷 Camera Barcode Scanner Modal */}
+      {scannerTarget && (
+        <CameraScannerModal
+          onClose={() => setScannerTarget(null)}
+          onDetected={handleScannedCode}
+        />
       )}
     </div>
   );

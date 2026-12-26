@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { db } from "./firebase";
 import {
   collection,
@@ -15,6 +15,267 @@ import { showRoundAlert, showRoundConfirm } from "./alerts";
 import "./AddProduct.css";
 
 const SHOW_MRP_AND_SAVINGS = false;
+
+// Self-contained Camera Barcode Scanner Modal (BarcodeDetector + getUserMedia fallback)
+function CameraScannerModal({ onClose, onDetected, lang = "si" }) {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const rafRef = useRef(null);
+  const [statusText, setStatusText] = useState(
+    lang === "si" ? "Camera open වෙමින් පවතී..." : "Opening camera..."
+  );
+  const [manualCode, setManualCode] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    const stopScanner = () => {
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
+      }
+    };
+
+    const startScanner = async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (active) {
+          setStatusText(
+            lang === "si"
+              ? "මෙම browser එකේ camera access නැත. Code එක manual දමන්න."
+              : "Camera access unavailable. Enter code manually."
+          );
+        }
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false,
+        });
+        if (!active) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          try {
+            await videoRef.current.play();
+          } catch (playErr) {
+            if (playErr?.name !== "AbortError") {
+              console.error("Video play error:", playErr);
+            }
+          }
+        }
+
+        const hasBarcodeDetector =
+          typeof window !== "undefined" && "BarcodeDetector" in window;
+        if (!hasBarcodeDetector) {
+          if (active) {
+            setStatusText(
+              lang === "si"
+                ? "Camera open වුණා. Auto-detect නැත්නම් code එක type කරන්න."
+                : "Camera open. Type code if auto-detect is unsupported."
+            );
+          }
+          return;
+        }
+
+        const detector = new window.BarcodeDetector({
+          formats: [
+            "code_128",
+            "code_39",
+            "code_93",
+            "ean_13",
+            "ean_8",
+            "upc_a",
+            "upc_e",
+            "qr_code",
+          ],
+        });
+
+        if (active) {
+          setStatusText(
+            lang === "si"
+              ? "Barcode එක camera ඉදිරියට අල්ලන්න..."
+              : "Point camera at barcode..."
+          );
+        }
+
+        const scanFrame = async () => {
+          if (!active) return;
+          try {
+            if (videoRef.current && videoRef.current.readyState >= 2) {
+              const codes = await detector.detect(videoRef.current);
+              if (codes && codes.length > 0) {
+                const rawValue = String(codes[0].rawValue || "").trim();
+                if (rawValue) {
+                  stopScanner();
+                  onDetected(rawValue);
+                  return;
+                }
+              }
+            }
+          } catch {
+            // Frame scan error ignore
+          }
+          rafRef.current = requestAnimationFrame(scanFrame);
+        };
+
+        rafRef.current = requestAnimationFrame(scanFrame);
+      } catch (err) {
+        console.error("Camera scanner error:", err);
+        if (active) {
+          setStatusText(
+            lang === "si"
+              ? "Camera permission ලැබුණේ නෑ හෝ camera busy. Code එක manual දමන්න."
+              : "Camera permission denied or busy. Enter code manually."
+          );
+        }
+      }
+    };
+
+    startScanner();
+
+    return () => {
+      active = false;
+      stopScanner();
+    };
+  }, [onDetected, lang]);
+
+  const handleManualSubmit = (e) => {
+    e.preventDefault();
+    const clean = manualCode.trim();
+    if (clean) onDetected(clean);
+  };
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.85)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        zIndex: 2000,
+        padding: "16px",
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        style={{
+          background: "#18181b",
+          color: "#fff",
+          borderRadius: "10px",
+          padding: "18px",
+          width: "100%",
+          maxWidth: "420px",
+          boxShadow: "0 18px 40px rgba(0,0,0,0.65)",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: "10px",
+          }}
+        >
+          <h3 style={{ margin: 0, fontSize: "17px" }}>
+            {lang === "si" ? "Scan Barcode" : "Scan Barcode"}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              background: "#ef4444",
+              color: "#fff",
+              border: "none",
+              borderRadius: "4px",
+              padding: "6px 12px",
+              fontWeight: "bold",
+              cursor: "pointer",
+            }}
+          >
+            Close
+          </button>
+        </div>
+
+        <div
+          style={{
+            background: "#000",
+            borderRadius: "8px",
+            overflow: "hidden",
+            aspectRatio: "4 / 3",
+            marginBottom: "10px",
+          }}
+        >
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+              display: "block",
+            }}
+          />
+        </div>
+
+        <div
+          style={{ fontSize: "13px", color: "#d4d4d8", marginBottom: "12px" }}
+        >
+          {statusText}
+        </div>
+
+        <form onSubmit={handleManualSubmit} style={{ display: "flex", gap: "8px" }}>
+          <input
+            type="text"
+            value={manualCode}
+            onChange={(e) => setManualCode(e.target.value)}
+            placeholder="Manual barcode..."
+            style={{
+              flex: 1,
+              minWidth: 0,
+              padding: "8px 10px",
+              borderRadius: "4px",
+              border: "1px solid #52525b",
+              background: "#27272a",
+              color: "#fff",
+            }}
+          />
+          <button
+            type="submit"
+            style={{
+              background: "#22c55e",
+              color: "#000",
+              border: "none",
+              borderRadius: "4px",
+              padding: "8px 14px",
+              fontWeight: "bold",
+              cursor: "pointer",
+            }}
+          >
+            Use
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
 
 function AddProduct() {
   // භාෂාව සඳහා State එක (සිංහල / English)
@@ -36,6 +297,9 @@ function AddProduct() {
   // ඩොකියුමන්ට් අංකය (Update/Delete සඳහා)
   const [docId, setDocId] = useState(null);
 
+  // Mobile camera scanner modal state
+  const [showScanner, setShowScanner] = useState(false);
+
   // Input Fields වල අගයන් වෙනස් වන විට State එක යාවත්කාලීන කිරීම
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -56,8 +320,12 @@ function AddProduct() {
   };
 
   // 1. භාණ්ඩයක් සෙවීම (Search by Barcode button)
-  const handleSearchProduct = async () => {
-    if (!product.upc_code.trim()) {
+  const handleSearchProduct = async (overrideCode) => {
+    const codeToSearch = String(
+      overrideCode !== undefined ? overrideCode : product.upc_code
+    ).trim();
+
+    if (!codeToSearch) {
       await showRoundAlert({
         icon: "warning",
         title: lang === "si" ? "දැනුම්දීමයි" : "Notice",
@@ -72,7 +340,7 @@ function AddProduct() {
     try {
       const q = query(
         collection(db, "products"),
-        where("upc_code", "==", product.upc_code.trim())
+        where("upc_code", "==", codeToSearch)
       );
       const querySnapshot = await getDocs(q);
 
@@ -95,13 +363,10 @@ function AddProduct() {
 
         await showRoundAlert({
           icon: "success",
-          title:
-            lang === "si"
-              ? "\u0dc3\u0dcf\u0dbb\u0dca\u0dad\u0d9a\u0dba\u0dd2"
-              : "Success",
+          title: lang === "si" ? "සාර්ථකයි" : "Success",
           text:
             lang === "si"
-              ? "\u0db7\u0dcf\u0dab\u0dca\u0da9\u0dba \u0dc3\u0dcf\u0dbb\u0dca\u0dad\u0d9a\u0dc0 \u0dc3\u0ddc\u0dba\u0dcf \u0d9c\u0db1\u0dca\u0db1\u0dcf \u0dbd\u0daf\u0dd3!"
+              ? "භාණ්ඩය සාර්ථකව සොයා ගන්නා ලදී!"
               : "Product found successfully!",
         });
       } else {
@@ -126,6 +391,38 @@ function AddProduct() {
       });
     }
   };
+
+  const openCameraScanner = async () => {
+    const isLocalhost =
+      typeof window !== "undefined" &&
+      (window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1");
+
+    if (
+      typeof window !== "undefined" &&
+      !window.isSecureContext &&
+      !isLocalhost
+    ) {
+      await showRoundAlert({
+        icon: "warning",
+        title: "HTTPS අවශ්‍යයි",
+        text: "Camera scanner වැඩ කිරීමට HTTPS හෝ localhost අවශ්‍යයි.",
+      });
+      return;
+    }
+    setShowScanner(true);
+  };
+
+  const handleScannedBarcode = useCallback(
+    (scannedCode) => {
+      const clean = String(scannedCode || "").trim();
+      setShowScanner(false);
+      if (!clean) return;
+      setProduct((prev) => ({ ...prev, upc_code: clean }));
+      handleSearchProduct(clean);
+    },
+    [lang]
+  );
 
   // 2. අලුත් භාණ්ඩයක් එකතු කිරීම (Add Product)
   const handleAddProduct = async () => {
@@ -359,11 +656,56 @@ function AddProduct() {
   const priceColClass = SHOW_MRP_AND_SAVINGS ? "col-4" : "col-6";
 
   return (
-    <div className="main-container">
+    <div className="main-container ap-page-wrap">
+      <style>{`
+        .mobile-cam-btn {
+          display: none;
+        }
+        .ap-page-wrap,
+        .ap-page-wrap * {
+          box-sizing: border-box;
+        }
+        @media (max-width: 768px) {
+          .mobile-cam-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+          }
+          .ap-page-wrap .content-wrapper {
+            padding: 10px !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            overflow-x: hidden;
+          }
+          .ap-page-wrap .form-card {
+            padding: 14px !important;
+          }
+          .ap-page-wrap .search-row {
+            flex-wrap: wrap !important;
+          }
+          .ap-page-wrap .btn-search {
+            width: 100%;
+          }
+          .ap-page-wrap .form-action-panel,
+          .ap-page-wrap .main-action-panel {
+            flex-wrap: wrap !important;
+            justify-content: stretch !important;
+          }
+          .ap-page-wrap .form-action-panel button,
+          .ap-page-wrap .main-action-panel button {
+            flex: 1 1 auto;
+          }
+        }
+      `}</style>
+
       <div className="content-wrapper">
         <div className="header-row">
           <h1 className="store-title">Kumara Enterprises</h1>
-          <button onClick={toggleLanguage} className="nav-link btn-lang">
+          <button
+            type="button"
+            onClick={toggleLanguage}
+            className="nav-link btn-lang"
+          >
             {t.btnLang}
           </button>
         </div>
@@ -384,21 +726,60 @@ function AddProduct() {
                 position: "relative",
               }}
             >
-              <div style={{ flex: 1, position: "relative" }}>
+              <div style={{ flex: 1, minWidth: 0, position: "relative" }}>
                 <label>{t.barcode}</label>
-                <input
-                  type="text"
-                  name="upc_code"
-                  value={product.upc_code}
-                  onChange={handleInputChange}
-                  placeholder={t.phBarcode}
-                  autoComplete="off"
-                />
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    background: "#fff",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: "4px",
+                    overflow: "hidden",
+                    height: "45px",
+                  }}
+                >
+                  <input
+                    type="text"
+                    name="upc_code"
+                    value={product.upc_code}
+                    onChange={handleInputChange}
+                    placeholder={t.phBarcode}
+                    autoComplete="off"
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      height: "100%",
+                      border: "none",
+                      outline: "none",
+                      padding: "0 12px",
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="mobile-cam-btn"
+                    onClick={openCameraScanner}
+                    title="Scan Barcode with Camera"
+                    aria-label="Scan Barcode with Camera"
+                    style={{
+                      background: "#1f2937",
+                      color: "#fff",
+                      border: "none",
+                      height: "100%",
+                      padding: "0 12px",
+                      fontSize: "16px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    📷
+                  </button>
+                </div>
               </div>
 
               {/* SEARCH BUTTON (Orange) */}
               <button
-                onClick={handleSearchProduct}
+                type="button"
+                onClick={() => handleSearchProduct()}
                 className="nav-link btn-search"
                 style={{
                   backgroundColor: "#e67e22",
@@ -487,7 +868,10 @@ function AddProduct() {
             </div>
 
             {/* Rack No */}
-            <div className="form-group full-width" style={{ width: "200px" }}>
+            <div
+              className="form-group full-width"
+              style={{ maxWidth: "200px", width: "100%" }}
+            >
               <label>{t.rackNo}</label>
               <input
                 type="text"
@@ -512,6 +896,7 @@ function AddProduct() {
           }}
         >
           <button
+            type="button"
             onClick={handleClear}
             className="nav-link btn-clear"
             style={{
@@ -523,6 +908,7 @@ function AddProduct() {
             {t.btnClear}
           </button>
           <button
+            type="button"
             onClick={handleDeleteClick}
             className="nav-link btn-delete"
             style={{
@@ -551,6 +937,7 @@ function AddProduct() {
           }}
         >
           <button
+            type="button"
             onClick={handleAddProduct}
             className="nav-link btn-add"
             style={{ backgroundColor: "#27ae60", color: "white" }}
@@ -558,6 +945,7 @@ function AddProduct() {
             {t.btnAdd}
           </button>
           <button
+            type="button"
             onClick={handleUpdateProduct}
             className="nav-link btn-save-update"
             style={{ backgroundColor: "#3498db", color: "white" }}
@@ -565,6 +953,7 @@ function AddProduct() {
             {t.btnUpdate}
           </button>
           <button
+            type="button"
             onClick={() => window.history.back()}
             className="nav-link btn-exit"
             style={{ backgroundColor: "#e74c3c", color: "white" }}
@@ -573,6 +962,15 @@ function AddProduct() {
           </button>
         </div>
       </div>
+
+      {/* Mobile Camera Barcode Scanner Modal */}
+      {showScanner && (
+        <CameraScannerModal
+          lang={lang}
+          onClose={() => setShowScanner(false)}
+          onDetected={handleScannedBarcode}
+        />
+      )}
     </div>
   );
 }

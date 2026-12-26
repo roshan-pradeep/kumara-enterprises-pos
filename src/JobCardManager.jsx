@@ -13,6 +13,8 @@ import {
   where,
 } from "firebase/firestore";
 import { db } from "./firebase"; // ඔයාගේ firebase config path එකට ගැලපෙන ලෙස මාරු කරන්න
+import { isAndroid, printHtmlElementViaRawBt } from "./mobilePrintHelper";
+import CameraScannerModal from "./CameraScannerModal";
 
 const escapeHtml = (str) =>
   String(str ?? "")
@@ -122,6 +124,7 @@ export default function JobCardManager({
   const [paidInput, setPaidInput] = useState("");
   const [isSavingCheckout, setIsSavingCheckout] = useState(false);
   const paidInputRef = useRef(null);
+  const [showScanner, setShowScanner] = useState(false);
 
   // Item row draft + spare part search dropdown
   const [itemDraft, setItemDraft] = useState(emptyItemDraft);
@@ -416,8 +419,7 @@ export default function JobCardManager({
 
     return previousCredit + billCredit;
   };
-
-  const handlePrintJobCard = (job, paymentSummary = null) => {
+const handlePrintJobCard = (job, paymentSummary = null) => {
     const items = Array.isArray(job.items) ? job.items : [];
     const partItems = items.filter((it) => it?.type !== "labor");
 
@@ -452,6 +454,197 @@ export default function JobCardManager({
       })
       .join("");
 
+    const receiptStyles = `
+      <style>
+        .center { text-align: center; }
+        .logo { max-width: 105px; height: auto; display: block; margin: 0 auto 4px; }
+        .brand-en { font-weight: 800; font-size: 10px; letter-spacing: 0.5px; }
+        .brand-si { font-size: 14.5px; font-weight: 700; margin-top: 2px; }
+        .muted { font-size: 10.5px; color: #000; }
+        .hr { border-top: 1px dashed #000; margin: 7px 0; }
+        .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 6px; font-size: 10.5px; }
+        table.items-table {
+          width: 100%;
+          border-collapse: collapse;
+          margin-top: 6px;
+          font-size: 10.5px;
+          table-layout: fixed;
+        }
+        table.items-table th,
+        table.items-table td {
+          border-bottom: 1px solid #d1d5db;
+          padding: 4px 2px;
+          vertical-align: top;
+          word-wrap: break-word;
+        }
+        table.items-table th {
+          text-align: left;
+          border-top: 1px solid #000;
+          border-bottom: 1px solid #000;
+        }
+        .num { text-align: right; white-space: nowrap; }
+        table.totals-table {
+          width: 100%;
+          border-collapse: collapse;
+          margin-top: 6px;
+          font-size: 11px;
+          table-layout: fixed;
+        }
+        table.totals-table td {
+          border: none;
+          padding: 2px 2px;
+          vertical-align: bottom;
+        }
+        .totals-label {
+          text-align: left;
+          white-space: nowrap;
+          font-weight: 700;
+        }
+        .totals-val {
+          text-align: right;
+          white-space: nowrap;
+          font-weight: 700;
+        }
+        .totals-row-grand td {
+          font-size: 13px;
+          font-weight: 800;
+          padding-top: 4px;
+        }
+        .summary-row { display: flex; justify-content: space-between; margin: 3px 0; }
+        .count-box { border: 1px solid #000; padding: 5px 8px; text-align: center; font-weight: 700; margin: 8px 0; font-size: 11.5px; }
+        .credit-box { border-top: 1px dashed #000; padding-top: 6px; margin-top: 6px; font-size: 11px; }
+        .footer { text-align: center; margin-top: 10px; font-size: 10.5px; }
+      </style>
+    `;
+
+    const receiptBodyHtml = `
+      <div class="center">
+        <img class="logo" src="/logo.png" alt="Kumara Enterprises" onerror="this.style.display='none'" />
+        <div class="brand-en">KUMARA ENTERPRISES & SERVICE CENTRE</div>
+        <div class="brand-si">කුමාර එන්ටර්ප්‍රයිසස් ඇන්ඩ් සර්විස් සෙන්ටර්</div>
+        <div class="muted">මිරිස්වත්ත, බෙන්තොට</div>
+        <div class="muted">077-4231250</div>
+      </div>
+
+      <div class="hr"></div>
+      <div style="display:flex; justify-content:space-between; font-size:10.5px; margin-bottom:4px;">
+        <span><b>Job No:</b> ${escapeHtml(job.jobNo || "")}</span>
+        <span><b>Cashier:</b> ${escapeHtml(cashierName)}</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; font-size:10.5px; margin-bottom:5px;">
+        <span><b>Date:</b> ${escapeHtml(formatDateTime())}</span>
+        <span><b>${escapeHtml(methodLabel)}</b></span>
+      </div>
+
+      <div class="meta-grid">
+        <div><b>Vehicle No:</b> ${escapeHtml(job.vehicleNo || "-")}</div>
+        <div><b>Model:</b> ${escapeHtml(job.model || job.vehicleModel || "-")}</div>
+        <div><b>Customer:</b> ${escapeHtml(job.customerName || "-")}</div>
+        <div><b>Phone:</b> ${escapeHtml(job.phone || "-")}</div>
+        <div><b>Mileage:</b> ${job.mileage ? `${escapeHtml(job.mileage)} km` : "-"}</div>
+        <div><b>Mechanic:</b> ${escapeHtml(job.mechanic || "-")}</div>
+      </div>
+
+      <div style="margin-top:6px; font-size:10.5px; color:#000;">
+        <b>Complaints / Work Notes:</b>
+        <div>${escapeHtml(job.complaints || job.notes || job.workNotes || "-")}</div>
+      </div>
+
+      <table class="items-table">
+        <colgroup>
+          <col style="width:8%;" />
+          <col style="width:14%;" />
+          <col style="width:34%;" />
+          <col style="width:10%;" />
+          <col style="width:16%;" />
+          <col style="width:18%;" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Type</th>
+            <th>Desc</th>
+            <th class="num">Qty</th>
+            <th class="num">Rate</th>
+            <th class="num">Amt</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+
+      <table class="totals-table">
+        <colgroup>
+          <col style="width:8%;" />
+          <col style="width:14%;" />
+          <col style="width:34%;" />
+          <col style="width:10%;" />
+          <col style="width:16%;" />
+          <col style="width:18%;" />
+        </colgroup>
+        <tbody>
+          <tr class="totals-row-grand">
+            <td colspan="4" class="totals-label">මුළු එකතුව:</td>
+            <td colspan="2" class="totals-val">${totalAmount.toFixed(2)}</td>
+          </tr>
+          <tr>
+            <td colspan="4" class="totals-label">ගෙවූ මුදල:</td>
+            <td colspan="2" class="totals-val">${paidAmount.toFixed(2)}</td>
+          </tr>
+          <tr>
+            <td colspan="4" class="totals-label">ඉතිරි මුදල:</td>
+            <td colspan="2" class="totals-val">${balance.toFixed(2)}</td>
+          </tr>
+        </tbody>
+      </table>
+      ${countBoxHtml}
+
+      ${
+        billCredit > 0 || totalCredit > 0
+          ? `
+      <div class="credit-box">
+        <div class="summary-row">
+          <span>මෙම බිලෙන් ඔබේ ණය මුදල :</span>
+          <span>${billCredit.toFixed(2)}</span>
+        </div>
+        <div class="summary-row">
+          <span>ඔබගේ මුළු ණය මුදල :</span>
+          <span>${totalCredit.toFixed(2)}</span>
+        </div>
+      </div>`
+          : ""
+      }
+
+      <div class="hr"></div>
+      <div class="footer">
+        <div style="font-weight:700; font-size:11.5px;">ස්තූතියි. නැවත එන්න</div>
+        <div class="muted" style="margin-top:3px;">POS SYSTEM by @ Layer.lk 0768930288.</div>
+      </div>
+    `;
+
+    if (isAndroid()) {
+      const tempDiv = document.createElement("div");
+      tempDiv.style.position = "fixed";
+      tempDiv.style.left = "-9999px";
+      tempDiv.style.top = "0";
+      tempDiv.style.width = "576px"; // 80mm නම් 576px දාන්න
+      tempDiv.style.background = "#fff";
+      tempDiv.style.color = "#000";
+      tempDiv.style.padding = "10px";
+      tempDiv.style.fontFamily = "Arial, sans-serif";
+      tempDiv.innerHTML = `${receiptStyles}${receiptBodyHtml}`;
+      document.body.appendChild(tempDiv);
+
+      printHtmlElementViaRawBt(tempDiv, 576)
+        .catch((err) => {
+          console.error("RawBT print error:", err);
+          notify("error", "RawBT app එක open කරන්න බැරි වුණා!", "Failed to open RawBT!");
+        })
+        .finally(() => {
+          if (tempDiv.parentNode) tempDiv.parentNode.removeChild(tempDiv);
+        });
+      return;
+    }
+
     const win = window.open("", "_blank", "width=950,height=750");
     if (!win) {
       notify("warning", "Popup block වෙලා — allow කරන්න!", "Popup blocked! Please allow popups.");
@@ -464,6 +657,7 @@ export default function JobCardManager({
         <head>
           <meta charset="utf-8" />
           <title>Job Card - ${escapeHtml(job.jobNo || "")}</title>
+          ${receiptStyles}
           <style>
             @page { size: 80mm auto; margin: 2mm 2mm 2mm 6mm; }
             body {
@@ -475,172 +669,13 @@ export default function JobCardManager({
               color: #000;
               font-size: 11.5px;
             }
-            .center { text-align: center; }
-            .logo { max-width: 105px; height: auto; display: block; margin: 0 auto 4px; }
-            .brand-en { font-weight: 800; font-size: 10px; letter-spacing: 0.5px; }
-            .brand-si { font-size: 14.5px; font-weight: 700; margin-top: 2px; }
-            .muted { font-size: 10.5px; color: #000; }
-            .hr { border-top: 1px dashed #000; margin: 7px 0; }
-            .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 6px; font-size: 10.5px; }
-            table.items-table {
-              width: 100%;
-              border-collapse: collapse;
-              margin-top: 6px;
-              font-size: 10.5px;
-              table-layout: fixed;
-            }
-            table.items-table th,
-            table.items-table td {
-              border-bottom: 1px solid #d1d5db;
-              padding: 4px 2px;
-              vertical-align: top;
-              word-wrap: break-word;
-            }
-            table.items-table th {
-              text-align: left;
-              border-top: 1px solid #000;
-              border-bottom: 1px solid #000;
-            }
-            .num { text-align: right; white-space: nowrap; }
-            table.totals-table {
-              width: 100%;
-              border-collapse: collapse;
-              margin-top: 6px;
-              font-size: 11px;
-              table-layout: fixed;
-            }
-            table.totals-table td {
-              border: none;
-              padding: 2px 2px;
-              vertical-align: bottom;
-            }
-            .totals-label {
-              text-align: left;
-              white-space: nowrap;
-              font-weight: 700;
-            }
-            .totals-val {
-              text-align: right;
-              white-space: nowrap;
-              font-weight: 700;
-            }
-            .totals-row-grand td {
-              font-size: 13px;
-              font-weight: 800;
-              padding-top: 4px;
-            }
-            .summary-row { display: flex; justify-content: space-between; margin: 3px 0; }
-            .count-box { border: 1px solid #000; padding: 5px 8px; text-align: center; font-weight: 700; margin: 8px 0; font-size: 11.5px; }
-            .credit-box { border-top: 1px dashed #000; padding-top: 6px; margin-top: 6px; font-size: 11px; }
-            .footer { text-align: center; margin-top: 10px; font-size: 10.5px; }
             @media print {
               body { width: 74mm; margin: 0 0 0 auto; padding: 0 4px 0 12px; }
             }
           </style>
         </head>
         <body>
-          <div class="center">
-            <img class="logo" src="/logo.png" alt="Kumara Enterprises" onerror="this.style.display='none'" />
-            <div class="brand-en">KUMARA ENTERPRISES & SERVICE CENTRE</div>
-            <div class="brand-si">කුමාර එන්ටර්ප්‍රයිසස් ඇන්ඩ් සර්විස් සෙන්ටර්</div>
-            <div class="muted">මිරිස්වත්ත, බෙන්තොට</div>
-            <div class="muted">077-4231250</div>
-          </div>
-
-          <div class="hr"></div>
-          <div style="display:flex; justify-content:space-between; font-size:10.5px; margin-bottom:4px;">
-            <span><b>Job No:</b> ${escapeHtml(job.jobNo || "")}</span>
-            <span><b>Cashier:</b> ${escapeHtml(cashierName)}</span>
-          </div>
-          <div style="display:flex; justify-content:space-between; font-size:10.5px; margin-bottom:5px;">
-            <span><b>Date:</b> ${escapeHtml(formatDateTime())}</span>
-            <span><b>${escapeHtml(methodLabel)}</b></span>
-          </div>
-
-          <div class="meta-grid">
-            <div><b>Vehicle No:</b> ${escapeHtml(job.vehicleNo || "-")}</div>
-            <div><b>Model:</b> ${escapeHtml(job.model || job.vehicleModel || "-")}</div>
-            <div><b>Customer:</b> ${escapeHtml(job.customerName || "-")}</div>
-            <div><b>Phone:</b> ${escapeHtml(job.phone || "-")}</div>
-            <div><b>Mileage:</b> ${job.mileage ? `${escapeHtml(job.mileage)} km` : "-"}</div>
-            <div><b>Mechanic:</b> ${escapeHtml(job.mechanic || "-")}</div>
-          </div>
-
-          <div style="margin-top:6px; font-size:10.5px; color:#000;">
-            <b>Complaints / Work Notes:</b>
-            <div>${escapeHtml(job.complaints || job.notes || job.workNotes || "-")}</div>
-          </div>
-
-          <table class="items-table">
-            <colgroup>
-              <col style="width:8%;" />
-              <col style="width:14%;" />
-              <col style="width:34%;" />
-              <col style="width:10%;" />
-              <col style="width:16%;" />
-              <col style="width:18%;" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Type</th>
-                <th>Desc</th>
-                <th class="num">Qty</th>
-                <th class="num">Rate</th>
-                <th class="num">Amt</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-
-          <table class="totals-table">
-            <colgroup>
-              <col style="width:8%;" />
-              <col style="width:14%;" />
-              <col style="width:34%;" />
-              <col style="width:10%;" />
-              <col style="width:16%;" />
-              <col style="width:18%;" />
-            </colgroup>
-            <tbody>
-              <tr class="totals-row-grand">
-                <td colspan="4" class="totals-label">මුළු එකතුව:</td>
-                <td colspan="2" class="totals-val">${totalAmount.toFixed(2)}</td>
-              </tr>
-              <tr>
-                <td colspan="4" class="totals-label">ගෙවූ මුදල:</td>
-                <td colspan="2" class="totals-val">${paidAmount.toFixed(2)}</td>
-              </tr>
-              <tr>
-                <td colspan="4" class="totals-label">ඉතිරි මුදල:</td>
-                <td colspan="2" class="totals-val">${balance.toFixed(2)}</td>
-              </tr>
-            </tbody>
-          </table>
-${countBoxHtml}
-
-          ${
-            billCredit > 0 || totalCredit > 0
-              ? `
-          <div class="credit-box">
-            <div class="summary-row">
-              <span>මෙම බිලෙන් ඔබේ ණය මුදල :</span>
-              <span>${billCredit.toFixed(2)}</span>
-            </div>
-            <div class="summary-row">
-              <span>ඔබගේ මුළු ණය මුදල :</span>
-              <span>${totalCredit.toFixed(2)}</span>
-            </div>
-          </div>`
-              : ""
-          }
-
-          <div class="hr"></div>
-          <div class="footer">
-            <div style="font-weight:700; font-size:11.5px;">ස්තූතියි. නැවත එන්න</div>
-            <div class="muted" style="margin-top:3px;">POS SYSTEM by @ Layer.lk 0768930288.</div>
-          </div>
-
+          ${receiptBodyHtml}
           <script>
             window.onload = () => { setTimeout(() => { window.print(); window.close(); }, 200); };
           </script>
@@ -649,7 +684,6 @@ ${countBoxHtml}
     `);
     win.document.close();
   };
-
   const handleCheckoutConfirm = async (shouldPrint) => {
     if (!checkoutJob || isSavingCheckout) return;
     setIsSavingCheckout(true);
@@ -1394,8 +1428,20 @@ ${countBoxHtml}
               style={{ padding: "8px", border: "1px solid #9ca3af", borderRadius: "4px" }}
             />
 
-            {/* Parts & Labor Builder (9 -> 13) */}
+          {/* Parts & Labor Builder (9 -> 13) */}
             <div style={{ border: "1px solid #cbd5e1", borderRadius: "6px", padding: "10px", background: "#f8fafc" }}>
+              <style>{`
+                .mobile-cam-btn {
+                  display: none !important;
+                }
+                @media (max-width: 768px) {
+                  .mobile-cam-btn {
+                    display: inline-flex !important;
+                    align-items: center;
+                    justify-content: center;
+                  }
+                }
+              `}</style>
               <div style={{ fontWeight: 700, fontSize: "13px", marginBottom: "8px" }}>Parts & Labor</div>
               <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "8px" }}>
                 <select
@@ -1557,6 +1603,27 @@ ${countBoxHtml}
                   )}
                 </div>
 
+                {itemDraft.type === "part" && (
+                  <button
+                    type="button"
+                    className="mobile-cam-btn"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setShowScanner(true)}
+                    style={{
+                      padding: "7px 10px",
+                      background: "#2563eb",
+                      color: "#fff",
+                      border: "none",
+                      borderRadius: "4px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                    title="Scan Barcode with Camera"
+                    aria-label="Scan Barcode with Camera"
+                  >
+                    📷
+                  </button>
+                )}
                 <input
                   ref={(el) => (modalRefs.current[11] = el)}
                   type="number"
@@ -1649,6 +1716,22 @@ ${countBoxHtml}
             </div>
           </form>
         </div>
+      )}
+
+      {showScanner && (
+        <CameraScannerModal
+          onClose={() => setShowScanner(false)}
+          onScan={(code) => {
+            setPartSearch(code);
+            setShowPartDropdown(true);
+            const found = products.find(
+              (p) => String(p.upc_code || "").toLowerCase() === code.toLowerCase()
+            );
+            if (found) {
+              handleSelectProduct(found);
+            }
+          }}
+        />
       )}
     </div>
   );

@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "firebase": "^12.16.0",
+    "html2canvas": "^1.4.1",
+    "html5-qrcode": "^2.3.9",
     "jsbarcode": "^3.12.3",
     "papaparse": "^5.7.0",
     "react": "^19.3.1",

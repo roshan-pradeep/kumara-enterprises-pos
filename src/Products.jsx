@@ -21,7 +21,6 @@ function Products() {
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pastedText, setPastedText] = useState("");
   const [loading, setLoading] = useState(false);
-  
 
   // =========================================================================
   // 🔘 බොත්තම් පෙන්වීම සහ සඟවීම පාලනය කිරීම (Admin Buttons Hide/Show Control)
@@ -219,8 +218,60 @@ function Products() {
   };
 
   return (
-    <div style={{ width: "100%", padding: "20px" }}>
-      <h1 style={{ color: "#fff" }}>Products List</h1>
+    <div
+      className="pr-page-wrap"
+      style={{
+        width: "100%",
+        maxWidth: "100%",
+        padding: "20px",
+        boxSizing: "border-box",
+        overflowX: "hidden",
+      }}
+    >
+      <style>{`
+        .mobile-cam-btn {
+          display: none;
+        }
+        .pr-table-scroll {
+          width: 100%;
+          overflow-x: auto;
+          -webkit-overflow-scrolling: touch;
+          margin-top: 20px;
+          border-radius: 6px;
+        }
+        .pr-table {
+          width: 100%;
+          border-collapse: collapse;
+          color: #fff;
+          border-color: #444;
+        }
+        .pr-table th,
+        .pr-table td {
+          padding: 10px 8px;
+          border-color: #444;
+          white-space: nowrap;
+        }
+        @media (max-width: 768px) {
+          .mobile-cam-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+          }
+          .pr-page-wrap {
+            padding: 12px !important;
+          }
+          .pr-table {
+            min-width: 640px;
+            font-size: 12px;
+          }
+          .pr-table th,
+          .pr-table td {
+            padding: 8px 6px;
+          }
+        }
+      `}</style>
+
+      <h1 style={{ color: "#fff", marginTop: 0 }}>Products List</h1>
 
       <div
         style={{
@@ -288,6 +339,7 @@ function Products() {
             borderRadius: "8px",
             marginBottom: "20px",
             border: "1px solid #444",
+            boxSizing: "border-box",
           }}
         >
           <h3 style={{ color: "#fff", marginTop: 0 }}>Paste Excel Data Here</h3>
@@ -307,6 +359,7 @@ function Products() {
               color: "#fff",
               border: "1px solid #555",
               borderRadius: "5px",
+              boxSizing: "border-box",
             }}
             placeholder="Paste your copied Excel rows here..."
             value={pastedText}
@@ -330,57 +383,50 @@ function Products() {
         </div>
       )}
 
-      <table
-        border="1"
-        style={{
-          width: "100%",
-          borderCollapse: "collapse",
-          marginTop: "20px",
-          color: "#fff",
-          borderColor: "#444",
-        }}
-      >
-        <thead style={{ backgroundColor: "#333" }}>
-          <tr>
-            <th style={{ padding: "10px" }}>UPC CODE</th>
-            <th>ITEM NAME</th>
-            <th>ITEM NAME ENGLISH</th>
-            {SHOW_MRP_AND_SAVINGS && <th>Price</th>}
-            <th>OUR PRICE</th>
-            <th>Wholesale Price</th>
-            <th>Rack No</th>
-          </tr>
-        </thead>
-        <tbody>
-          {products.map((item) => {
-            const wholesaleVal = getWholesalePriceValue(item);
-            return (
-              <tr
-                key={item.id}
-                style={{ textAlign: "center", borderColor: "#444" }}
-              >
-                <td style={{ padding: "8px" }}>{item.upc_code}</td>
-                <td>{item.item_name_si}</td>
-                <td>{item.item_name_en}</td>
-                {SHOW_MRP_AND_SAVINGS && (
+      <div className="pr-table-scroll">
+        <table border="1" className="pr-table">
+          <thead style={{ backgroundColor: "#333" }}>
+            <tr>
+              <th>UPC CODE</th>
+              <th>ITEM NAME</th>
+              <th>ITEM NAME ENGLISH</th>
+              {SHOW_MRP_AND_SAVINGS && <th>Price</th>}
+              <th>OUR PRICE</th>
+              <th>Wholesale Price</th>
+              <th>Rack No</th>
+            </tr>
+          </thead>
+          <tbody>
+            {products.map((item) => {
+              const wholesaleVal = getWholesalePriceValue(item);
+              return (
+                <tr
+                  key={item.id}
+                  style={{ textAlign: "center" }}
+                >
+                  <td>{item.upc_code}</td>
+                  <td>{item.item_name_si}</td>
+                  <td>{item.item_name_en}</td>
+                  {SHOW_MRP_AND_SAVINGS && (
+                    <td>
+                      {typeof item.price === "number"
+                        ? item.price.toFixed(2)
+                        : item.price}
+                    </td>
+                  )}
                   <td>
-                    {typeof item.price === "number"
-                      ? item.price.toFixed(2)
-                      : item.price}
+                    {typeof item.our_price === "number"
+                      ? item.our_price.toFixed(2)
+                      : item.our_price}
                   </td>
-                )}
-                <td>
-                  {typeof item.our_price === "number"
-                    ? item.our_price.toFixed(2)
-                    : item.our_price}
-                </td>
-                <td>{wholesaleVal.toFixed(2)}</td>
-                <td>{item.rack_no}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  <td>{wholesaleVal.toFixed(2)}</td>
+                  <td>{item.rack_no}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

@@ -20,6 +20,40 @@ const SHOP_FOOTER_LINES = [
   "Tel: 0774231250",
 ];
 
+// Real Android touch device detection (PC DevTools mobile view එකේදී RawBT branch එකට නොයෑමට)
+const isAndroidMobile = () => {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  const hasAndroidUa = /Android/i.test(ua);
+  const hasTouch =
+    (typeof navigator.maxTouchPoints === "number" && navigator.maxTouchPoints > 0) ||
+    "ontouchstart" in window;
+  return hasAndroidUa && hasTouch;
+};
+
+// Self-contained RawBT fallback (external import අවශ්‍ය නෑ)
+const printHtmlViaRawBt = async (htmlContent) => {
+  const cleanHtml = String(htmlContent || "").trim();
+  if (!cleanHtml) return;
+
+  const globalFn =
+    typeof window !== "undefined" &&
+    (window.printHtmlElementViaRawBt || window.sendToRawBT);
+
+  if (typeof globalFn === "function") {
+    const tempHost = document.createElement("div");
+    tempHost.innerHTML = cleanHtml;
+    await globalFn(tempHost, 240);
+    return;
+  }
+
+  // RawBT intent / deep-link fallback
+  const intentUrl = `intent:${encodeURIComponent(
+    cleanHtml
+  )}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end`;
+  window.location.href = intentUrl;
+};
+
 // HTML injection වළක්වා popup window එකට text safely දැමීමට helper
 const escapeHtml = (str) =>
   String(str ?? "")
@@ -133,16 +167,15 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
   const [selectedCard, setSelectedCard] = useState(null);
 
   // Sticker print copies ගණන සහ modal state
-  const [printCopies, setPrintCopies] = useState(12);
+  const [printCopies, setPrintCopies] = useState(1);
   const [printModalItem, setPrintModalItem] = useState(null);
 
   // Fallback print preview target ({ item, copies })
   const [printTarget, setPrintTarget] = useState(null);
   const printRef = useRef(null);
-  const [toast, setToast] = useState(null); // { type: 'success' | 'error' | 'warning', message: string }
+  const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
 
-  // Alert helper (සිංහල / ඉංග්‍රීසි)
   const notify = (type, siMsg, enMsg) => {
     const msg = lang === "si" ? siMsg : enMsg;
     if (typeof showRoundAlert === "function") {
@@ -162,7 +195,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     };
   }, []);
 
-  // Firestore වෙතින් real-time barcodes load කිරීම
   useEffect(() => {
     const q = query(collection(db, "barcodes"), orderBy("createdAt", "desc"));
     const unsub = onSnapshot(
@@ -178,7 +210,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     return () => unsub();
   }, []);
 
-  // Edit mode එකේදී form වෙනස් වෙනකොටම draft preview එක live sync කිරීම
   useEffect(() => {
     if (!showFormModal || !editingId) return;
     setDraftBarcode((prev) => ({
@@ -200,7 +231,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     form.price,
   ]);
 
-  // Search filter
   const filteredBarcodes = useMemo(() => {
     const term = activeSearch.trim().toLowerCase();
     if (!term) return barcodes;
@@ -218,7 +248,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     setActiveSearch(searchText);
   };
 
-  // අලුත් barcode modal එක විවෘත කිරීම
   const openCreateModal = () => {
     setEditingId(null);
     setForm(emptyForm);
@@ -226,7 +255,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     setShowFormModal(true);
   };
 
-  // පවතින barcode එකක් Edit කිරීමට modal එක විවෘත කිරීම
   const openEditModal = (item) => {
     setSelectedCard(null);
     setEditingId(item.id);
@@ -241,7 +269,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     setShowFormModal(true);
   };
 
-  // Modal එකේ විස්තර දාලා Generate දුන් විට draft එක සෑදීම
   const handleGenerateDraft = (e) => {
     e.preventDefault();
     if (!form.modelNumber.trim() && !form.nameEnglish.trim() && !form.nameSinhala.trim()) {
@@ -261,7 +288,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     });
   };
 
-  // Draft / Form barcode එක Firestore වෙත Save / Update කිරීම (Generate නොකළත් latest form values යයි)
   const handleSaveDraft = async () => {
     const source = editingId
       ? {
@@ -311,12 +337,10 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     }
   };
 
-  // Save නොකර draft එක ඉවත් කිරීම
   const handleDiscardDraft = () => {
     setDraftBarcode(null);
   };
 
-  // Save වී ඇති barcode එකක් Firestore වෙතින් මකා දැමීම
   const handleDeleteSaved = async (item) => {
     setSelectedCard(null);
     try {
@@ -328,23 +352,11 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
     }
   };
 
-  // 40mm roll / 30mm x 20mm stickers (1-up, gap 0.5mm) — popup block වුණොත් fallback portal print
+  // PC print + Android mobile RawBT fallback (40mm roll / 30mm x 20mm stickers)
   const triggerStickerPrint = (item, copies = 1) => {
     const safeCount = Math.max(1, Math.min(200, Number(copies) || 1));
     setPrintModalItem(null);
     setSelectedCard(null);
-
-    const printWin = window.open("", "_blank", "width=950,height=750");
-    if (!printWin) {
-      setPrintTarget({ item, copies: safeCount });
-      const handleAfterPrint = () => {
-        setPrintTarget(null);
-        window.removeEventListener("afterprint", handleAfterPrint);
-      };
-      window.addEventListener("afterprint", handleAfterPrint);
-      setTimeout(() => window.print(), 200);
-      return;
-    }
 
     const footerHtml = SHOP_FOOTER_LINES.map(
       (line) => `<div class="footer-line">${escapeHtml(line)}</div>`
@@ -363,13 +375,64 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
                 ${item.nameSinhala ? `<div class="si">${escapeHtml(item.nameSinhala)}</div>` : ""}
                 ${item.nameEnglish ? `<div class="en">${escapeHtml(item.nameEnglish)}</div>` : ""}
               </div>
-              <b class="price">Rs.${Number(item.price || 0).toFixed(0)}</b>
+              <b class="price">LKR.${Number(item.price || 0).toFixed(2)}</b>
             </div>
             <div class="shop-footer">${footerHtml}</div>
           </div>
         `
       )
       .join("");
+
+    if (isAndroidMobile()) {
+      const rawBtHtml = `
+        <div style="width:240px;background:#fff;color:#000;padding:4px;font-family:Arial,sans-serif;">
+          <style>
+            *, *::before, *::after { box-sizing: border-box; }
+            .grid { display: flex; flex-direction: column; gap: 6px; }
+            .sticker-label {
+              width: 100%;
+              border: 1px dashed #000;
+              padding: 4px;
+              background: #fff;
+              color: #000;
+              display: flex;
+              flex-direction: column;
+              overflow: hidden;
+            }
+            .model { font-size: 10px; font-weight: 700; text-align: center; }
+            .barcode-box { text-align: center; background: #fff; }
+            .barcode-box svg { width: 100%; height: auto; display: block; margin: 0 auto; }
+            .meta { display: flex; justify-content: space-between; align-items: flex-end; gap: 4px; margin-top: 2px; }
+            .names { min-width: 0; flex: 1; }
+            .si { font-size: 9px; font-weight: 700; line-height: 1.1; }
+            .en { font-size: 9px; line-height: 1.1; }
+            .price { font-size: 10px; white-space: nowrap; }
+            .shop-footer { margin-top: 2px; text-align: center; }
+            .footer-line { font-size: 8px; line-height: 1.1; }
+          </style>
+          <div class="grid">${labelsHtml}</div>
+        </div>
+      `;
+
+      printHtmlViaRawBt(rawBtHtml).catch((err) => {
+        console.error("RawBT sticker print error:", err);
+        setPrintTarget({ item, copies: safeCount });
+        setTimeout(() => window.print(), 200);
+      });
+      return;
+    }
+
+    const printWin = window.open("", "_blank", "width=950,height=750");
+    if (!printWin) {
+      setPrintTarget({ item, copies: safeCount });
+      const handleAfterPrint = () => {
+        setPrintTarget(null);
+        window.removeEventListener("afterprint", handleAfterPrint);
+      };
+      window.addEventListener("afterprint", handleAfterPrint);
+      setTimeout(() => window.print(), 200);
+      return;
+    }
 
     printWin.document.open();
     printWin.document.write(`
@@ -383,7 +446,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
               size: 40mm 20mm;
               margin: 0;
             }
-            * { box-sizing: border-box; }
+            *, *::before, *::after { box-sizing: border-box; }
             html, body {
               margin: 0;
               padding: 0;
@@ -529,7 +592,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
 
   return (
     <div style={{ padding: "24px", background: "#f8fafc", minHeight: "100%" }}>
-      {/* Floating Round Toast Alert */}
       {toast && (
         <div
           style={{
@@ -579,7 +641,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         </div>
       )}
 
-      {/* Fallback Print CSS (40mm roll, 30mm x 20mm stickers, 0.5mm gap) */}
       <style>{`
         .barcode-print-area {
           display: none;
@@ -649,12 +710,10 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         }
       `}</style>
 
-      {/* Header */}
       <h2 style={{ margin: "0 0 18px 0", fontSize: "24px", fontWeight: 800, color: "#111827" }}>
         Barcode / Barcode Generate
       </h2>
 
-      {/* Search + Generate Bar */}
       <form
         onSubmit={handleSearch}
         style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", marginBottom: "18px" }}
@@ -729,11 +788,10 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         (Saved barcodes — Print / Edit / Delete සඳහා කොටුවක් click කරන්න)
       </div>
 
-      {/* 4-Column Grid */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(4, minmax(180px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))",
           gap: "16px",
         }}
       >
@@ -766,7 +824,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
                 flexDirection: "column",
                 justifyContent: "space-between",
                 gap: "8px",
-                color: "#111827",
+                color: "#000",
               }}
             >
               <div
@@ -813,7 +871,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         )}
       </div>
 
-      {/* Card Click Menu */}
       {selectedCard && (
         <div
           onClick={() => setSelectedCard(null)}
@@ -834,16 +891,18 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
               borderRadius: "8px",
               padding: "20px",
               width: "300px",
+              maxWidth: "calc(100vw - 24px)",
               display: "flex",
               flexDirection: "column",
               gap: "10px",
               boxShadow: "0 12px 30px rgba(0,0,0,0.25)",
             }}
           >
-            <div style={{ fontWeight: 800, fontSize: "15px", textAlign: "center" }}>
+            <div style={{ fontWeight: 800, fontSize: "15px", textAlign: "center", color: "#000" }}>
               {selectedCard.barcode}
             </div>
             <button
+              type="button"
               onClick={() => {
                 setPrintModalItem(selectedCard);
                 setSelectedCard(null);
@@ -853,18 +912,21 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
               Print
             </button>
             <button
+              type="button"
               onClick={() => openEditModal(selectedCard)}
               style={{ padding: "10px", background: "#2563eb", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
             >
               Edit
             </button>
             <button
+              type="button"
               onClick={() => handleDeleteSaved(selectedCard)}
               style={{ padding: "10px", background: "#dc2626", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
             >
               Delete
             </button>
             <button
+              type="button"
               onClick={() => setSelectedCard(null)}
               style={{ padding: "8px", background: "#e5e7eb", color: "#111827", border: "none", borderRadius: "6px", fontWeight: 600, cursor: "pointer" }}
             >
@@ -874,7 +936,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         </div>
       )}
 
-      {/* Generate / Edit Modal */}
       {showFormModal && (
         <div
           onClick={() => setShowFormModal(false)}
@@ -897,6 +958,8 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
               padding: "22px",
               width: "460px",
               maxWidth: "100%",
+              maxHeight: "92vh",
+              overflowY: "auto",
               boxShadow: "0 16px 40px rgba(0,0,0,0.3)",
             }}
           >
@@ -985,7 +1048,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
                   </div>
                 </div>
 
-                <div style={{ display: "flex", gap: "10px", marginTop: "12px" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginTop: "12px" }}>
                   <button
                     type="button"
                     onClick={handleSaveDraft}
@@ -1025,7 +1088,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         </div>
       )}
 
-      {/* Sticker Copies Modal (40mm Roll / 30mm x 20mm) */}
       {printModalItem && (
         <div
           onClick={() => setPrintModalItem(null)}
@@ -1037,6 +1099,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
             alignItems: "center",
             justifyContent: "center",
             zIndex: 1001,
+            padding: "12px",
           }}
         >
           <div
@@ -1046,6 +1109,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
               borderRadius: "8px",
               padding: "20px",
               width: "320px",
+              maxWidth: "100%",
               display: "flex",
               flexDirection: "column",
               gap: "12px",
@@ -1096,7 +1160,6 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
         </div>
       )}
 
-      {/* Portal Fallback Print Grid (40mm Roll / 30mm x 20mm) */}
       {printTarget &&
         createPortal(
           <div ref={printRef} className="barcode-print-area barcode-print-portal">
@@ -1143,7 +1206,7 @@ export default function BarcodeManager({ lang = "si", showRoundAlert }) {
                     )}
                   </div>
                   <b style={{ fontSize: "6px", whiteSpace: "nowrap" }}>
-                    LKR.{Number(printTarget.item.price || 0).toFixed(0)}
+                    LKR. {Number(printTarget.item.price || 0).toFixed(2)}
                   </b>
                 </div>
                 <div

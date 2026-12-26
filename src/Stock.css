@@ -9,6 +9,7 @@
   flex: 1;
   padding: 20px;
   color: #fff;
+  min-width: 0;
 }
 
 .st-header-bar {
@@ -69,6 +70,8 @@
   border-radius: 6px;
   margin-bottom: 20px;
   display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .st-table-container {
@@ -106,16 +109,20 @@
   justify-content: center;
   align-items: center;
   z-index: 1000;
+  padding: 14px;
+  box-sizing: border-box;
 }
 
 .st-modal-card {
   width: 450px;
+  max-width: 100%;
   background: #dcdcdc;
   border: 2px solid #999;
   padding: 25px;
   border-radius: 6px;
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
   color: #000;
+  box-sizing: border-box;
 }
 
 .st-modal-title {
@@ -154,6 +161,7 @@
   display: flex;
   gap: 15px;
   justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 .st-modal-btn-blue {
@@ -214,4 +222,35 @@
   background: #fff;
   border: 1px solid #777;
   color: #000;
+}
+
+/* Mobile-only Camera Barcode Scan Button */
+.mobile-cam-btn {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .mobile-cam-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .st-content-wrapper {
+    padding: 12px;
+  }
+
+  .st-modal-card {
+    padding: 18px;
+  }
+
+  .st-modal-input-group {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .st-modal-input-group label {
+    min-width: 0;
+  }
 }

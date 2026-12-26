@@ -5,6 +5,7 @@ import { useAuth } from "./AuthContext";
 import { showRoundAlert } from "./alerts"; // path එක ඔයාගේ folder structure එකට අනුව adjust කරගන්න
 import ItemReturnModal from "./components/ItemReturnModal";
 import ServicePriceModal from "./ServicePriceModal";
+import CameraScannerModal from "./CameraScannerModal";
 
 
 
@@ -81,6 +82,7 @@ const SHOW_MRP_AND_SAVINGS = false;
 const [serviceItems, setServiceItems] = useState([]);
 const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
 
+
   
 
   // ප්‍රධාන බැංකු ලැයිස්තුව
@@ -99,7 +101,18 @@ const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
   const fontSize = 16;                                      
   const barcodeInputRef = useRef(null);  
   const cashInputRef = useRef(null);                     
-  const inputRefs = useRef({});     
+  const inputRefs = useRef({});   
+  const [showScanner, setShowScanner] = useState(false);
+  
+  const [isMobile, setIsMobile] = useState(() =>
+  typeof window !== "undefined" ? window.innerWidth <= 768 : false
+);
+
+useEffect(() => {
+  const onResize = () => setIsMobile(window.innerWidth <= 768);
+  window.addEventListener("resize", onResize);
+  return () => window.removeEventListener("resize", onResize);
+}, []);
 
   
   // 🌟 කස්ටමර්ගේ ෆෝන් එක සහ නම සේව් කරගන්න States දෙක
@@ -1793,103 +1806,221 @@ useEffect(() => {
     }
   }, [searchFocusStep, searchMode]);
 
-  return (
-    <div style={{ display: "flex", fontSize: `${fontSize}px`, width: "100%", minHeight: "100vh", background: isDarkMode ? '#121212' : '#f0f2f5', color: isDarkMode ? '#fff' : '#000' }}>
-      
-      <div style={{ display: "flex", justifyContent: "center", alignItems: "flex-start", padding: "20px", gap: "20px", width: "100%", flexWrap: "wrap" }}>
-        
+ return (
+    <div
+      style={{
+        display: "flex",
+        fontSize: `${fontSize}px`,
+        width: "100%",
+        maxWidth: "100%",
+        minHeight: "100vh",
+        overflowX: "hidden",
+        background: isDarkMode ? "#121212" : "#f0f2f5",
+        color: isDarkMode ? "#fff" : "#000",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "flex-start",
+          padding: isMobile ? "10px" : "20px",
+          gap: isMobile ? "12px" : "20px",
+          width: "100%",
+          maxWidth: "100%",
+          flexWrap: "wrap",
+          boxSizing: "border-box",
+        }}
+      >
         {/* Receipt Preview & Barcode Input Container */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "15px", width: "480px" }}>
-          
-          {/* 1. ස්කෑන් කරන සහ සෙවුම් කරන කොටස (Autocomplete Dropdown සමඟ) */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "15px",
+            width: isMobile ? "100%" : "480px",
+            maxWidth: "100%",
+            minWidth: 0,
+            boxSizing: "border-box",
+          }}
+        >
+         {/* 1. ස්කෑන් කරන සහ සෙවුම් කරන කොටස (Autocomplete Dropdown සමඟ) */}
+{!searchedBill && (
+  <div
+    style={{
+      position: "relative",
+      background: isDarkMode ? "#1e1e1e" : "#fff",
+      padding: "12px",
+      border: "1px solid #555",
+      borderRadius: "6px",
+      boxSizing: "border-box",
+      width: "100%",
+      maxWidth: "100%",
+      overflow: "hidden",
+    }}
+  >
+    <label
+      style={{
+        display: "block",
+        fontSize: "13px",
+        marginBottom: "5px",
+        color: isDarkMode ? "#aaa" : "#555",
+        fontWeight: "bold",
+      }}
+    >
+      {lang === "si"
+        ? "භාණ්ඩ ස්කෑන් කරන්න / නමින් සොයන්න (Scan / Search):"
+        : "Scan Barcode / Search Item:"}
+    </label>
 
-           {!searchedBill && (
-          <div style={{ position: "relative", background: isDarkMode ? '#1e1e1e' : '#fff', padding: "12px", border: "1px solid #555", borderRadius: "6px" }}>
-            <label style={{ display: "block", fontSize: "13px", marginBottom: "5px", color: isDarkMode ? '#aaa' : '#555', fontWeight: "bold" }}>
-              {lang === "si" ? "භාණ්ඩ ස්කෑන් කරන්න / නමින් සොයන්න (Scan / Search):" : "Scan Barcode / Search Item:"}
-            </label>
-            <input 
-              ref={barcodeInputRef}
-              value={barcode} 
-              onChange={handleBarcodeChange} 
-              onKeyDown={(e) => {
-                if (showSuggestions && suggestions.length > 0) {
-                  if (e.key === 'ArrowDown') {
-                    e.preventDefault();
-                    setSuggestionIndex(prev => (prev < suggestions.length - 1 ? prev + 1 : 0));
-                    return;
-                  }
-                  if (e.key === 'ArrowUp') {
-                    e.preventDefault();
-                    setSuggestionIndex(prev => (prev > 0 ? prev - 1 : suggestions.length - 1));
-                    return;
-                  }
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    selectSuggestedItem(suggestions[suggestionIndex]);
-                    return;
-                  }
-                }
-                if (['ArrowLeft', 'ArrowRight'].includes(e.key)) return; 
-                handleSearch(e);
-              }} 
-              placeholder="Scan UPC or type item name..." 
-              style={{ width: "100%", padding: "10px", boxSizing: "border-box", background: isDarkMode ? '#333' : '#fff', color: isDarkMode ? '#fff' : '#000', border: '1px solid #777', borderRadius: "4px", fontSize: "16px", outline: "none" }} 
-              autoFocus
-            />
-            
+    <div
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: "8px",
+        alignItems: "center",
+        width: "100%",
+        position: "relative",
+        zIndex: 2,
+      }}
+    >
+      <input
+        ref={barcodeInputRef}
+        value={barcode}
+        onChange={handleBarcodeChange}
+        onKeyDown={(e) => {
+          if (showSuggestions && suggestions.length > 0) {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setSuggestionIndex((prev) =>
+                prev < suggestions.length - 1 ? prev + 1 : 0
+              );
+              return;
+            }
+            if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setSuggestionIndex((prev) =>
+                prev > 0 ? prev - 1 : suggestions.length - 1
+              );
+              return;
+            }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              selectSuggestedItem(suggestions[suggestionIndex]);
+              return;
+            }
+          }
+          if (["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+          handleSearch(e);
+        }}
+        placeholder="Scan UPC or type item name..."
+        style={{
+          flex: "1 1 200px",
+          minWidth: 0,
+          width: "100%",
+          padding: "10px",
+          boxSizing: "border-box",
+          background: isDarkMode ? "#333" : "#fff",
+          color: isDarkMode ? "#fff" : "#000",
+          border: "1px solid #777",
+          borderRadius: "4px",
+          fontSize: "16px",
+          outline: "none",
+        }}
+        autoFocus
+      />
 
-            {/* 1. ඩ්‍රොප්ඩවුන් එක පෙන්විය යුතුද සහ අයිටම් ලැයිස්තුව හිස් නැද්දැයි පරීක්ෂා කිරීම */}
-            {showSuggestions && suggestions.length > 0 && (
-              <div style={{
-                position: "absolute", // ඉන්පුට් එකට සාපේක්ෂව හරියටම යටින් පිහිටුවීමට
-                top: "100%",          // ඉන්පුට් එකේ යම් පහළ සීමාවෙන් ආරම්භ කිරීමට
-                left: 0,              // වම් පැත්තට සමාන වීමට
-                width: "100%",        // ඉන්පුට් එකේ පළලටම සමාන වීමට
-                background: isDarkMode ? '#1a1a1a' : '#ffffff', // ඩාර්ක් මෝඩ් සහ ලයිට් මෝඩ් සඳහා පසුබිම් වර්ණය
-                border: "2px solid #3498db", // පැහැදිලි නිල් පාට බෝඩරයක් ලබා දීම
-                borderRadius: "0 0 6px 6px", // යට දාරය පමණක් වක්‍ර කිරීම
-                zIndex: 9999,         // වෙනත් කන්ටේනර් උඩින්ම පෙන්වීමට
-                maxHeight: "220px",   // උපරිම උස සීමා කිරීම (වැඩි වුවහොත් ස්ක්‍රෝල් වීමට)
-                overflowY: "auto",    // සිරස් අතට ස්ක්‍රෝල් වීමේ පහසුකම
-                boxShadow: "0 8px 16px rgba(0,0,0,0.4)" // සෙවනැලි ආචරණය (Shadow)
-              }}>
-                {/* 2. අයිටම් ලැයිස්තුව මැප් (Map) කර එකින් එක පෙන්වීම */}
-                {suggestions.map((item, index) => {
-                  const isSelected = index === suggestionIndex; // කීබෝඩ් ඊතල මඟින් තෝරා ඇති අයිටම් එක දැයි පරීක්ෂා කිරීම
-                  return (
-                    <div
-                      key={item.id}
-                      ref={(el) => (suggestionItemRefs.current[index] = el)} // ස්ක්‍රෝල් වීම සඳහා රෙෆ් (Ref) එක සම්බන්ධ කිරීම
-                      onClick={() => selectSuggestedItem(item)} // මූසිකයෙන් ක්ලික් කළ විට අයිටම් එක තෝරා ගැනීමට
-                      style={{
-                        padding: "10px 12px",
-                        cursor: "pointer",
-                        borderBottom: "1px solid rgba(150,150,150,0.3)",
-                        // තෝරාගත් අයිටම් එක නිල් පාටින්ද, අනෙක් ඒවා තේමාවට අනුවද පෙන්වීම
-                        background: isSelected ? '#2980b9' : (isDarkMode ? '#1a1a1a' : '#ffffff'),
-                        color: isSelected ? '#ffffff' : (isDarkMode ? '#ffffff' : '#000000'),
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        fontSize: "14px",
-                        fontWeight: isSelected ? 'bold' : 'normal' // තෝරාගත් එක 굵ව (Bold) පෙන්වීම
-                      }}
-                    >
-                      {/* 3. භාණ්ඩයේ නම සහ UPC කේතය පෙන්වීම */}
-                      <span><b>{lang === "si" ? item.item_name_si : item.item_name_en}</b> ({item.upc_code})</span>
-                      
-                      {/* 4. භාණ්ඩයේ මිල පෙන්වීම (තෝරාගත් විට කහ පාටින්ද, අනෙක් අවස්ථාවල කොළ පාටින්ද පෙන්වීම) */}
-                      <span style={{ color: isSelected ? '#f1c40f' : '#27ae60', fontWeight: 'bold' }}>
-                        Rs. {item.ourPrice || item.our_price || item.price || 0}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-           </div>
-           )}
+      {isMobile && (
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setShowScanner(true)}
+          style={{
+            padding: "10px 12px",
+            background: "#2563eb",
+            color: "#fff",
+            border: "none",
+            borderRadius: "4px",
+            fontWeight: 700,
+            cursor: "pointer",
+            flexShrink: 0,
+            position: "relative",
+            zIndex: 3,
+          }}
+          title="Scan Barcode with Camera"
+        >
+          📷
+        </button>
+      )}
+    </div>
+  
+
+              {/* 1. ඩ්‍රොප්ඩවුන් එක පෙන්විය යුතුද සහ අයිටම් ලැයිස්තුව හිස් නැද්දැයි පරීක්ෂා කිරීම */}
+              {showSuggestions && suggestions.length > 0 && (
+                <div
+                  style={{
+                    position: "absolute",
+                    top: "100%",
+                    left: 0,
+                    width: "100%",
+                    background: isDarkMode ? "#1a1a1a" : "#ffffff",
+                    border: "2px solid #3498db",
+                    borderRadius: "0 0 6px 6px",
+                    zIndex: 9999,
+                    maxHeight: "220px",
+                    overflowY: "auto",
+                    boxShadow: "0 8px 16px rgba(0,0,0,0.4)",
+                  }}
+                >
+                  {suggestions.map((item, index) => {
+                    const isSelected = index === suggestionIndex;
+                    return (
+                      <div
+                        key={item.id}
+                        ref={(el) => (suggestionItemRefs.current[index] = el)}
+                        onClick={() => selectSuggestedItem(item)}
+                        style={{
+                          padding: "10px 12px",
+                          cursor: "pointer",
+                          borderBottom: "1px solid rgba(150,150,150,0.3)",
+                          background: isSelected
+                            ? "#2980b9"
+                            : isDarkMode
+                              ? "#1a1a1a"
+                              : "#ffffff",
+                          color: isSelected
+                            ? "#ffffff"
+                            : isDarkMode
+                              ? "#ffffff"
+                              : "#000000",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "8px",
+                          fontSize: "14px",
+                          fontWeight: isSelected ? "bold" : "normal",
+                        }}
+                      >
+                        <span style={{ minWidth: 0, wordBreak: "break-word" }}>
+                          <b>{lang === "si" ? item.item_name_si : item.item_name_en}</b>{" "}
+                          ({item.upc_code})
+                        </span>
+                        <span
+                          style={{
+                            color: isSelected ? "#f1c40f" : "#27ae60",
+                            fontWeight: "bold",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          Rs. {item.ourPrice || item.our_price || item.price || 0}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
 {/* නියම බිල්පත පෙන්වන කොටස (className="receipt-box" මඟින් ප්‍රින්ට් වීමට පමණක් වෙන් කර ඇත) */}
 <div className="receipt-box" style={{ padding: "20px", border: "1px solid #000", background: isDarkMode ? '#1e1e1e' : '#d4d3d3', color: isDarkMode ? '#fff' : '#000', boxShadow: "0 4px 8px rgba(0,0,0,0.1)" }}>
@@ -1921,8 +2052,11 @@ useEffect(() => {
         }}
       />
     </div>
-
-    <h2 style={{ fontFamily: "'Noto Sans Sinhala', sans-serif", fontSize: "20px", lineHeight: "1.2", whiteSpace: "nowrap", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
+     <p style={{ color: '#000',fontFamily: "'Constantia",fontSize: "22px",lineHeight: "1.4",margin: "0" }}>
+    {lang === "si" ? "Kumara Enterprises & Service Center" : "Kumara Enterprises & Service Center"}</p>
+    
+    <h2 style={{ fontFamily: "'Noto Sans Sinhala', sans-serif", fontSize: "18px", lineHeight: "1.2", whiteSpace: "nowrap", color: isDarkMode ? '#fff' : '#000', margin: "0 0 2px 0" }}>
+      
   {lang === "si"
     ? "\u0d9a\u0dd4\u0db8\u0dcf\u0dbb \u0d91\u0db1\u0dca\u0da7\u0dbb\u0dca\u0db4\u0dca\u200d\u0dbb\u0dba\u0dd2\u0dc3\u0dc3\u0dca \u0d87\u0db1\u0dca\u0da9\u0dca \u0dc3\u0dbb\u0dca\u0dc0\u0dd2\u0dc3\u0dca \u0dc3\u0dd9\u0db1\u0dca\u0da7\u0dbb\u0dca"
     : "Kumara Enterprises & Service Center"}
@@ -3528,9 +3662,13 @@ useEffect(() => {
     <div
       style={{
         backgroundColor: "#d9d9d9",
-        padding: "24px 28px",
+        padding: isMobile ? "18px 16px" : "24px 28px",
         borderRadius: "8px",
-        width: "340px",
+        width: isMobile ? "calc(100vw - 16px)" : "340px",
+        maxWidth: "100%",
+        maxHeight: "92vh",
+        overflowY: "auto",
+        boxSizing: "border-box",
         boxShadow: "0 8px 24px rgba(0,0,0,0.25)",
         fontFamily: "sans-serif",
       }}
@@ -3788,8 +3926,20 @@ useEffect(() => {
     </div>
   </div>
 )}
-</div>
-);
+
+      {showScanner && (
+        <CameraScannerModal
+          onClose={() => setShowScanner(false)}
+          onScan={(code) => {
+            const cleanCode = String(code || "").trim();
+            setBarcode(cleanCode);
+            setShowSuggestions(true);
+            handleBarcodeChange({ target: { value: cleanCode } });
+          }}
+        />
+      )}
+    </div>
+  );
 }
 
 export default Billing;

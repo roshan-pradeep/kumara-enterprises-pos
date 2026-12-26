@@ -14,6 +14,8 @@
   background-color: var(--bg-main);
   color: var(--text-body);
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 .light-theme {
@@ -29,6 +31,8 @@
   background-color: var(--bg-main);
   color: var(--text-body);
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 /* ==========================================
@@ -38,6 +42,7 @@
   display: flex;
   min-height: 100vh;
   width: 100%;
+  max-width: 100%;
   background-color: #1a1a1a;
   overflow-x: hidden;
   box-sizing: border-box;
@@ -45,8 +50,10 @@
 
 .main-content {
   flex: 1;
+  min-width: 0;
   padding: 20px;
   overflow-y: auto;
+  overflow-x: hidden;
   box-sizing: border-box;
 }
 
@@ -55,9 +62,50 @@
   .app-container {
     flex-direction: column; /* සයිඩ්බාර් එක උඩට ගෙන යයි, කන්ටේන්ට් එක යටට යයි */
   }
-  
+
   .main-content {
     padding: 10px; /* ෆෝන් එකේ ඉඩ මදි නොවීම සඳහා පැඩින් එක අඩු කරයි */
+  }
+
+  .settings-page {
+    padding: 14px;
+  }
+
+  .settings-section {
+    padding: 14px;
+  }
+
+  .login-card {
+    padding: 22px 18px;
+  }
+
+  /* POS tables & cards fit cleanly without breaking page width */
+  .main-content table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .main-content input,
+  .main-content select,
+  .main-content textarea {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  /* Common modal/overlay containers on small screens */
+  .modal,
+  .modal-box,
+  .modal-content,
+  .modal-card,
+  [role="dialog"] {
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: 92vh !important;
+    overflow-y: auto !important;
+    box-sizing: border-box;
   }
 }
 
@@ -539,7 +587,7 @@
   }
 
   /* "මිල" (3 වෙනි th) - 280.00 column එකට කෙළින් */
- .receipt-box table thead th:nth-child(3) {
+  .receipt-box table thead th:nth-child(3) {
     text-align: right !important;
     padding-right: 6px !important;
     transform: translateX(-35px) !important;

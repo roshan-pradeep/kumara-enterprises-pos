@@ -1,28 +1,33 @@
 /* ==========================================
-   1. MAIN CONTAINER & LAYOUT STYLES
-   ================================---------- */
+1. MAIN CONTAINER & LAYOUT STYLES
+   ========================================== */
 
 /* මුළු පිටුවම (Screen එක) ආවරණය කරන ප්‍රධාන කන්ටේනරය */
 .main-container {
   display: flex;
   width: 100%;
+  max-width: 100%;
   min-height: 100vh;
   background-color: #6a6c6e; /* පසුබිමට ලා අළු පාටක් ලබා දීම */
+  overflow-x: hidden;
+  box-sizing: border-box;
 }
 
 /* සයිඩ්බාර් එක හැර ඉතිරි ප්‍රදේශය කළමනාකරණය කරන කොටස */
 .content-wrapper {
   flex: 1;
+  min-width: 0;
   padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 20px;
+  box-sizing: border-box;
 }
 
 
 /* ==========================================
-   2. HEADER SECTION STYLES
-   ================================---------- */
+2. HEADER SECTION STYLES
+   ========================================== */
 
 /* ඉහළින්ම ඇති මාතෘකාව සහ භාෂා මාරු කරන බොත්තම අඩංගු පේළිය */
 .header-row {
@@ -33,6 +38,7 @@
   padding: 15px 30px;
   border-radius: 8px;
   box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+  box-sizing: border-box;
 }
 
 /* ස්ටෝර් එකේ නම පෙන්වන h1 ටැගය සඳහා */
@@ -59,8 +65,8 @@
 
 
 /* ==========================================
-   3. FORM CARD & INPUT FIELDS STYLES
-   ================================---------- */
+3. FORM CARD & INPUT FIELDS STYLES
+   ========================================== */
 
 /* භාණ්ඩ එකතු කරන Input Fields අඩංගු ප්‍රධාන සුදු පැහැති පෙට්ටිය (Card) */
 .form-card {
@@ -70,6 +76,9 @@
   box-shadow: 0 4px 10px rgba(219, 214, 214, 0.1);
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 /* පෝරමයේ නම (උදා: Add New Product) */
@@ -85,6 +94,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 20px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 /* එක් ඉන්පුට් එකක් සහ එහි ලේබලය අඩංගු සමූහය */
@@ -92,6 +103,8 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 /* ඉන්පුට් එකට උඩින් ඇති නම (Label) */
@@ -114,6 +127,8 @@
   border-radius: 4px;
   transition: border-color 0.3s, box-shadow 0.3s;
   font-size: 1rem;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 /* ඉන්පුට් එක ක්ලික් කළ විට (Focus වූ විට) ලස්සන නිල් පාට අවුට්ලයින් එකක් ඒම */
@@ -125,8 +140,8 @@
 
 
 /* ==========================================
-   4. GRID SIZING CLASSES (INPUT WIDTHS)
-   ================================---------- */
+4. GRID SIZING CLASSES (INPUT WIDTHS)
+   ========================================== */
 
 /* මුළු පේළියම ආවරණය වන ඉන්පුට් සඳහා (Barcode, Rack No වැනි) */
 .full-width {
@@ -145,14 +160,22 @@
 
 
 /* ==========================================
-   5. ACTION PANEL & BUTTONS STYLES
-   ================================---------- */
+5. ACTION PANEL & BUTTONS STYLES
+   ========================================== */
 
 /* පහළින්ම ඇති බොත්තම් (Add, Save, Exit) අඩංගු පැනලය */
-.action-panel {
+.action-panel,
+.form-action-panel,
+.main-action-panel {
   display: flex;
   justify-content: flex-end;
   gap: 15px;
+  flex-wrap: wrap;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.action-panel {
   margin-top: auto; /* කන්ටේනරයේ පතුළටම තල්ලු කිරීම */
   background: #fff;
   padding: 15px 30px;
@@ -171,6 +194,7 @@
   transition: all 0.3s ease;
   text-decoration: none;
   text-align: center;
+  box-sizing: border-box;
 }
 
 /* මවුස් එක ගෙනගිය විට බොත්තම මඳක් ඉස්මතු වීම */
@@ -185,14 +209,14 @@
 
 /* Add Product බොත්තම (කොළ පාට) */
 .btn-add {
-  background-color: #27ae60; 
+  background-color: #27ae60;
   color: white;
 }
 .btn-add:hover { background-color: #219150; }
 
 /* Save Update බොත්තම (නිල් පාට) */
 .btn-save-update {
-  background-color: #3498db; 
+  background-color: #3498db;
   color: white;
 }
 .btn-save-update:hover { background-color: #2980b9; }
@@ -200,29 +224,59 @@
 
 /* Exit බොත්තම (රතු පාට) */
 .btn-exit {
-  background-color: #e74c3c; 
+  background-color: #e74c3c;
   color: white;
 }
 .btn-exit:hover { background-color: #c0392b; }
 
 
 /* ==========================================
-   6. RESPONSIVE DESIGN (MOBILE / TABLET)
-   ================================---------- */
+6. MOBILE-ONLY CAMERA BUTTON
+   ========================================== */
+
+.mobile-cam-btn {
+  display: none;
+}
+
+
+/* ==========================================
+7. RESPONSIVE DESIGN (MOBILE / TABLET)
+   ========================================== */
 
 /* Screen එක කුඩා වන විට (උදා: ෆෝන් වල) ඩිසයින් එක වෙනස් වීම */
 @media (max-width: 768px) {
+  .mobile-cam-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
   .col-6, .col-4 {
     width: 100%; /* සියලුම ඉන්පුට් සම්පූර්ණ පළලට පෙන්වීම */
   }
   .header-row, .action-panel {
     flex-direction: column;
     gap: 10px;
+    padding: 15px;
   }
   .content-wrapper {
     padding: 10px;
   }
   .form-card {
-    padding: 20px;
+    padding: 16px;
+  }
+  .search-row {
+    flex-wrap: wrap;
+  }
+  .btn-search {
+    width: 100%;
+  }
+  .form-action-panel,
+  .main-action-panel {
+    justify-content: stretch;
+    padding: 14px;
+  }
+  .form-action-panel button,
+  .main-action-panel button {
+    flex: 1 1 auto;
   }
 }

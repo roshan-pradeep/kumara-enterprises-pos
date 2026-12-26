@@ -60,17 +60,23 @@
   box-sizing: border-box;
 }
 
+html,
 body {
   margin: 0;
   padding: 0;
+  max-width: 100%;
+  overflow-x: hidden;
   font-family: var(--sans);
   letter-spacing: normal;
+  -webkit-text-size-adjust: 100%;
 }
 
 #root {
   width: 100%;
+  max-width: 100%;
   min-height: 100vh;
   display: block;
+  overflow-x: hidden;
 }
 
 h1, h2 {
@@ -97,6 +103,92 @@ code {
   background: var(--code-bg);
 }
 
+/* ==========================================
+4. Mobile POS Responsive Helpers (All Pages)
+   ========================================== */
+.pos-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pos-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 768px) {
+  :root {
+    font-size: 15px;
+  }
+
+  /* Tables & long rows scroll cleanly inside mobile screen */
+  table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Prevent iOS/Android zoom on input focus & keep touch targets comfortable */
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+    max-width: 100%;
+  }
+
+  button {
+    min-height: 38px;
+    max-width: 100%;
+  }
+
+  /* Stack 2-column grids on phones */
+  .pos-grid-2 {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Modal / drawer safe spacing on small screens */
+  [role="dialog"],
+  .modal-card,
+  .modal-content {
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: 92vh !important;
+    overflow-y: auto !important;
+    margin: 8px auto !important;
+  }
+
+  /* Top navigation / tab bars wrap or scroll horizontally */
+  nav,
+  .nav-tabs,
+  .tab-bar {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  nav::-webkit-scrollbar,
+  .nav-tabs::-webkit-scrollbar,
+  .tab-bar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  code {
+    font-size: 13px;
+    word-break: break-word;
+  }
+}
+
+/* ==========================================
+5. Print / Receipt Rules
+   ========================================== */
 @media print {
   .receipt-align-right {
     text-align: right !important;
