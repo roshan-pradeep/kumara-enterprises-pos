@@ -276,8 +276,10 @@ export default function Stock() {
 
   const getDocTimestampMs = (data) => {
     if (!data) return 0;
+    if (data.completedAt?.toMillis) return data.completedAt.toMillis();
     if (data.createdAt?.toMillis) return data.createdAt.toMillis();
     if (data.timestamp?.toMillis) return data.timestamp.toMillis();
+    if (data.completedAt?.seconds) return data.completedAt.seconds * 1000;
     if (data.createdAt?.seconds) return data.createdAt.seconds * 1000;
     if (data.timestamp?.seconds) return data.timestamp.seconds * 1000;
     const dateStr = data.date || data.invoiceDate || data.invoice_date;
@@ -288,7 +290,6 @@ export default function Stock() {
         const parsedWithTime = Date.parse(`${normalized} ${timeStr}`);
         if (!Number.isNaN(parsedWithTime)) return parsedWithTime;
       }
-      // දිනය පමණක් ඇති විට එම දිනයේ අවසානය (23:59:59.999) ලෙස ගනී
       const parsedEndOfDay = Date.parse(`${normalized}T23:59:59.999`);
       if (!Number.isNaN(parsedEndOfDay)) return parsedEndOfDay;
     }
@@ -310,14 +311,16 @@ export default function Stock() {
         }
       } catch (_) {}
 
-      // 1. Products (දැනට ඩේටාබේස් එකේ පවතින භාණ්ඩ ලැයිස්තුව පමණක්) ලබා ගැනීම
+      // 1. Products (දැනට ඩේටාබේස් එකේ පවතින භාණ්ඩ ලැයිස්තුව පමණක්)
       const productsSnapshot = await getDocs(collection(db, "products"));
       const productsMap = {};
+      const productIdToBarcode = {};
 
       productsSnapshot.docs.forEach((docSnap) => {
         const data = docSnap.data();
         const barcode = (data.upc_code || data.barcode)?.trim();
         if (barcode) {
+          productIdToBarcode[docSnap.id] = barcode;
           productsMap[barcode] = {
             en: data.item_name_en || data.item_name || "Unknown Item",
             si: data.item_name_si || data.item_name || "",
@@ -333,7 +336,6 @@ export default function Stock() {
         const data = docSnap.data();
         if (resetCutoffMs > 0) {
           const docMs = getDocTimestampMs(data);
-          // timestamp නැති record එකක් නම් (docMs === 0) reset ට පසු add කළ එකක් විය හැකි බැවින් ගණන් ගනී
           if (docMs > 0 && docMs < resetCutoffMs) return;
         }
         const barcode = (data.barcode || data.upc)?.trim();
@@ -346,9 +348,14 @@ export default function Stock() {
       // 3. Bills / Sales (Reset කළ වේලාවට පසු විකුණුම් - Return වූ Qty අඩු කර Net Sold Qty ගනී)
       const billsSnapshot = await getDocs(collection(db, "bills"));
       const salesTotals = {};
+      const convertedJobIds = new Set();
+      const convertedJobNos = new Set();
 
       billsSnapshot.docs.forEach((docSnap) => {
         const data = docSnap.data();
+        if (data.jobCardId) convertedJobIds.add(String(data.jobCardId));
+        if (data.jobNo) convertedJobNos.add(String(data.jobNo));
+
         if (resetCutoffMs > 0) {
           const docMs = getDocTimestampMs(data);
           if (docMs > 0 && docMs < resetCutoffMs) return;
@@ -365,6 +372,55 @@ export default function Stock() {
           });
         }
       });
+
+      // 3b. Synced Job Cards (`sales` collection, source === "job_card") double-count නොවෙන්න එකතු කිරීම
+      try {
+        const salesSnapshot = await getDocs(collection(db, "sales"));
+        const seenJobKeys = new Set();
+
+        salesSnapshot.docs.forEach((docSnap) => {
+          const sale = docSnap.data();
+          if (sale.source !== "job_card") return;
+
+          const jobCardId = String(
+            sale.jobCardId || docSnap.id.replace(/^jobcard_/, "")
+          );
+          const jobNo = String(sale.jobNo || "");
+
+          if (
+            convertedJobIds.has(jobCardId) ||
+            (jobNo && convertedJobNos.has(jobNo))
+          ) {
+            return;
+          }
+
+          const dedupKey = `jobcard_${jobCardId}`;
+          if (seenJobKeys.has(dedupKey)) return;
+          seenJobKeys.add(dedupKey);
+
+          if (resetCutoffMs > 0) {
+            const docMs = getDocTimestampMs(sale);
+            if (docMs > 0 && docMs < resetCutoffMs) return;
+          }
+
+          if (Array.isArray(sale.items)) {
+            sale.items.forEach((item) => {
+              if (item?.type === "labor") return;
+              const barcode =
+                (item.barcode || item.upc || item.code)?.trim() ||
+                (item.productId ? productIdToBarcode[item.productId] : "");
+              const soldQty = parseFloat(item.qty || item.quantity) || 0;
+              const returnedQty = parseFloat(item.returnedQty) || 0;
+              const netSoldQty = Math.max(0, soldQty - returnedQty);
+              if (barcode && productsMap[barcode] && netSoldQty > 0) {
+                salesTotals[barcode] = (salesTotals[barcode] || 0) + netSoldQty;
+              }
+            });
+          }
+        });
+      } catch (e) {
+        console.log("Sales collection read skipped in Stock:", e);
+      }
 
       const calculatedList = Object.keys(productsMap).map((barcode) => {
         const purQty = purchaseTotals[barcode] || 0;
@@ -578,7 +634,7 @@ export default function Stock() {
           </div>
         </div>
 
-        {/* Search Stock Input Bar (Image 2) */}
+        {/* Search Stock Input Bar */}
         {showSearchBox && (
           <div
             className="st-search-box-popup"
@@ -658,7 +714,7 @@ export default function Stock() {
           </div>
         )}
 
-        {/* POPUP 1: Search Item Modal (Image 3) */}
+        {/* POPUP 1: Search Item Modal */}
         {showItemSearchModal && (
           <div className="st-modal-overlay">
             <div className="st-modal-card">

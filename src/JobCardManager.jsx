@@ -1,18 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   collection,
-  addDoc,
   updateDoc,
   deleteDoc,
   doc,
+  setDoc,
   onSnapshot,
   query,
   orderBy,
   serverTimestamp,
   getDocs,
   where,
+  runTransaction,
 } from "firebase/firestore";
-import { db } from "./firebase"; // ඔයාගේ firebase config path එකට ගැලපෙන ලෙස මාරු කරන්න
+import { db } from "./firebase";
 import { isAndroid, printHtmlElementViaRawBt } from "./mobilePrintHelper";
 import CameraScannerModal from "./CameraScannerModal";
 
@@ -31,7 +32,7 @@ const STATUS_META = {
   delivered: { labelSi: "Delivered", labelEn: "Delivered", bg: "#e5e7eb", color: "#111827" },
 };
 
-const FILTER_KEYS = ["all", "pending", "in_progress", "waiting_parts", "completed", "delivered"];
+const FILTER_KEYS = ["all", "pending", "in_progress", "waiting_parts", "completed"];
 
 const emptyForm = {
   customerName: "",
@@ -42,7 +43,7 @@ const emptyForm = {
   mechanic: "",
   complaints: "",
   status: "pending",
-  items: [], // { id, type: "part" | "labor", productId?, barcode?, rackNo?, name, qty, price }
+  items: [], // { id, type: "part" | "labor", productId?, barcode?, rackNo?, name, qty, price, cost? }
 };
 
 const emptyItemDraft = {
@@ -53,6 +54,7 @@ const emptyItemDraft = {
   name: "",
   qty: 1,
   price: "",
+  cost: 0,
 };
 
 const generateJobNo = () => {
@@ -101,6 +103,28 @@ const formatDateTime = (d = new Date()) => {
   return `${yyyy}/${mm}/${dd} ${pad(h)}:${min} ${ampm}`;
 };
 
+const aggregatePartsByProduct = (items = [], productsList = []) => {
+  const map = new Map();
+  for (const it of items) {
+    if (it?.type === "labor") continue;
+    const qty = Number(it?.qty) || 0;
+    if (qty <= 0) continue;
+
+    let prodId = it?.productId || null;
+    if (!prodId && it?.barcode) {
+      const cleanCode = String(it.barcode).trim().toLowerCase();
+      const matched = productsList.find(
+        (p) => String(p.upc_code || "").trim().toLowerCase() === cleanCode
+      );
+      if (matched) prodId = matched.id;
+    }
+    if (!prodId) continue;
+
+    map.set(prodId, (map.get(prodId) || 0) + qty);
+  }
+  return map;
+};
+
 export default function JobCardManager({
   lang = "si",
   showRoundAlert,
@@ -118,15 +142,15 @@ export default function JobCardManager({
   const [editingJob, setEditingJob] = useState(null);
   const [form, setForm] = useState(emptyForm);
 
-  // Checkout / Payment modal (opened by "Print Job Card")
+  // Checkout / Payment modal
   const [checkoutJob, setCheckoutJob] = useState(null);
-  const [paymentMethod, setPaymentMethod] = useState("cash"); // "cash" | "card"
+  const [paymentMethod, setPaymentMethod] = useState("cash");
   const [paidInput, setPaidInput] = useState("");
   const [isSavingCheckout, setIsSavingCheckout] = useState(false);
   const paidInputRef = useRef(null);
   const [showScanner, setShowScanner] = useState(false);
 
-  // Item row draft + spare part search dropdown
+  // Item row draft + spare part/service search dropdowns
   const [itemDraft, setItemDraft] = useState(emptyItemDraft);
   const [partSearch, setPartSearch] = useState("");
   const [showPartDropdown, setShowPartDropdown] = useState(false);
@@ -139,12 +163,9 @@ export default function JobCardManager({
   // Selected card action menu
   const [selectedJob, setSelectedJob] = useState(null);
 
-  // Page (1) keyboard nav refs: [0]=+ New Job Card, [1]=Search, [2..7]=Filters
   const pageNavRefs = useRef([]);
-  // Modal (2) keyboard nav refs: 1..15
   const modalRefs = useRef([]);
-
-  const [toast, setToast] = useState(null); // { type: "success" | "error" | "warning", text: "" }
+  const [toast, setToast] = useState(null);
 
   const notify = (type, siMsg, enMsg) => {
     const text = lang === "si" ? siMsg : enMsg;
@@ -172,7 +193,7 @@ export default function JobCardManager({
     return () => unsub();
   }, []);
 
-  // Firestore real-time Products listener (spare parts auto-fill)
+  // Firestore real-time Products listener
   useEffect(() => {
     const unsub = onSnapshot(
       collection(db, productsCollection),
@@ -186,7 +207,7 @@ export default function JobCardManager({
     return () => unsub();
   }, [productsCollection]);
 
-  // Firestore real-time Services listener (labor auto-fill)
+  // Firestore real-time Services listener
   useEffect(() => {
     const unsubServices = onSnapshot(
       collection(db, "services"),
@@ -200,7 +221,6 @@ export default function JobCardManager({
     return () => unsubServices();
   }, []);
 
-  // Page (1) initial focus on "+ New Job Card"
   useEffect(() => {
     if (showModal || selectedJob || checkoutJob) return;
     const t = setTimeout(() => {
@@ -209,7 +229,6 @@ export default function JobCardManager({
     return () => clearTimeout(t);
   }, [showModal, selectedJob, checkoutJob]);
 
-  // Modal (2) initial focus on [1] Vehicle No
   useEffect(() => {
     if (!showModal) return;
     const t = setTimeout(() => {
@@ -218,7 +237,6 @@ export default function JobCardManager({
     return () => clearTimeout(t);
   }, [showModal]);
 
-  // Checkout Modal focus on Paid Amount input
   useEffect(() => {
     if (!checkoutJob) return;
     const t = setTimeout(() => {
@@ -230,6 +248,80 @@ export default function JobCardManager({
 
   const calcTotal = (items = []) =>
     items.reduce((sum, it) => sum + (Number(it.qty) || 0) * (Number(it.price) || 0), 0);
+
+  const calcProfit = (items = []) =>
+    items.reduce((sum, it) => {
+      const qty = Number(it.qty) || 0;
+      const rate = Number(it.price) || 0;
+      const cost = it.type === "labor" ? 0 : Number(it.cost) || 0;
+      return sum + (rate - cost) * qty;
+    }, 0);
+
+  // Apply stock delta for a Job Card (prevItems -> nextItems) inside transaction
+  const applyStockDeltaInTransaction = async (tx, prevItems = [], nextItems = []) => {
+    const prevMap = aggregatePartsByProduct(prevItems, products);
+    const nextMap = aggregatePartsByProduct(nextItems, products);
+    const allProductIds = new Set([...prevMap.keys(), ...nextMap.keys()]);
+
+    for (const prodId of allProductIds) {
+      const prevQty = prevMap.get(prodId) || 0;
+      const nextQty = nextMap.get(prodId) || 0;
+      const delta = nextQty - prevQty; // + => deduct more, - => restore stock
+      if (delta === 0) continue;
+
+      const prodRef = doc(db, productsCollection, prodId);
+      const prodSnap = await tx.get(prodRef);
+      if (!prodSnap.exists()) continue;
+
+      const data = prodSnap.data();
+      const fieldKey = typeof data.stock === "number" ? "stock" : "qty";
+      const currentVal = Number(data.stock ?? data.qty ?? 0);
+      const updatedVal = Math.max(0, currentVal - delta);
+
+      tx.update(prodRef, { [fieldKey]: updatedVal });
+    }
+  };
+
+  // Sync Completed / Delivered Job Card to `sales` collection (deterministic doc ID prevents double-counting)
+  const syncJobCardToSales = async (jobId, jobData) => {
+    const salesRef = doc(db, "sales", `jobcard_${jobId}`);
+    const isBilledStatus = jobData.status === "completed" || jobData.status === "delivered";
+
+    if (!isBilledStatus) {
+      try {
+        await deleteDoc(salesRef);
+      } catch {
+        // Ignore if not yet synced
+      }
+      return;
+    }
+
+    const items = Array.isArray(jobData.items) ? jobData.items : [];
+    const total = calcTotal(items);
+    const profit = calcProfit(items);
+    const paidAmount = parsePrice(jobData.paidAmount ?? total);
+
+    await setDoc(
+      salesRef,
+      sanitizeForFirestore({
+        source: "job_card",
+        jobCardId: jobId,
+        jobNo: jobData.jobNo || "",
+        vehicleNo: jobData.vehicleNo || "",
+        customerName: jobData.customerName || "",
+        paymentMethod: jobData.paymentMethod || "cash",
+        items,
+        total,
+        subtotal: total,
+        paidAmount,
+        profit,
+        itemsCount: items.reduce((s, it) => s + (Number(it.qty) || 0), 0),
+        createdAt: jobData.createdAt || serverTimestamp(),
+        completedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+  };
 
   const filteredJobs = useMemo(() => {
     const term = searchText.trim().toLowerCase();
@@ -296,6 +388,7 @@ export default function JobCardManager({
   const handleSelectProduct = (prod) => {
     const label = prod.item_name_en || prod.item_name_si || prod.upc_code || "";
     const unitPrice = Number(prod.our_price ?? prod.price ?? 0);
+    const unitCost = Number(prod.cost ?? prod.purchase_price ?? 0);
 
     setItemDraft((prev) => ({
       ...prev,
@@ -305,6 +398,7 @@ export default function JobCardManager({
       rackNo: prod.rack_no || "",
       name: label,
       price: unitPrice,
+      cost: unitCost,
     }));
 
     setPartSearch(label);
@@ -326,6 +420,7 @@ export default function JobCardManager({
       rackNo: "",
       name: label,
       price: unitPrice,
+      cost: 0,
     }));
 
     setLaborSearch(label);
@@ -380,7 +475,10 @@ export default function JobCardManager({
     [checkoutJob]
   );
   const checkoutPaid = useMemo(() => parsePrice(paidInput), [paidInput]);
-  const checkoutBalance = useMemo(() => checkoutPaid - checkoutTotal, [checkoutPaid, checkoutTotal]);
+  const checkoutBalance = useMemo(
+    () => checkoutPaid - checkoutTotal,
+    [checkoutPaid, checkoutTotal]
+  );
   const checkoutBillCredit = useMemo(
     () => Math.max(0, checkoutTotal - checkoutPaid),
     [checkoutTotal, checkoutPaid]
@@ -394,10 +492,14 @@ export default function JobCardManager({
     try {
       const queries = [];
       if (cleanPhone) {
-        queries.push(getDocs(query(collection(db, "jobCards"), where("phone", "==", job.phone.trim()))));
+        queries.push(
+          getDocs(query(collection(db, "jobCards"), where("phone", "==", job.phone.trim())))
+        );
       }
       if (cleanVehicle) {
-        queries.push(getDocs(query(collection(db, "jobCards"), where("vehicleNo", "==", cleanVehicle))));
+        queries.push(
+          getDocs(query(collection(db, "jobCards"), where("vehicleNo", "==", cleanVehicle)))
+        );
       }
       if (queries.length > 0) {
         const snaps = await Promise.all(queries);
@@ -410,7 +512,10 @@ export default function JobCardManager({
           });
         });
         seen.forEach((data) => {
-          previousCredit += Math.max(0, parsePrice(data.creditAmount ?? data.billCredit ?? 0));
+          previousCredit += Math.max(
+            0,
+            parsePrice(data.creditAmount ?? data.billCredit ?? 0)
+          );
         });
       }
     } catch (err) {
@@ -419,7 +524,8 @@ export default function JobCardManager({
 
     return previousCredit + billCredit;
   };
-const handlePrintJobCard = (job, paymentSummary = null) => {
+
+  const handlePrintJobCard = (job, paymentSummary = null) => {
     const items = Array.isArray(job.items) ? job.items : [];
     const partItems = items.filter((it) => it?.type !== "labor");
 
@@ -430,7 +536,11 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
     const balance = paymentSummary?.balance ?? paidAmount - totalAmount;
     const billCredit = paymentSummary?.billCredit ?? Math.max(0, totalAmount - paidAmount);
     const totalCredit = paymentSummary?.totalCredit ?? billCredit;
-    const methodLabel = (paymentSummary?.paymentMethod || job.paymentMethod || "cash").toUpperCase();
+    const methodLabel = (
+      paymentSummary?.paymentMethod ||
+      job.paymentMethod ||
+      "cash"
+    ).toUpperCase();
 
     const partCount = partItems.reduce((sum, it) => sum + (Number(it.qty) || 1), 0);
     const countBoxHtml =
@@ -463,53 +573,15 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
         .muted { font-size: 10.5px; color: #000; }
         .hr { border-top: 1px dashed #000; margin: 7px 0; }
         .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 6px; font-size: 10.5px; }
-        table.items-table {
-          width: 100%;
-          border-collapse: collapse;
-          margin-top: 6px;
-          font-size: 10.5px;
-          table-layout: fixed;
-        }
-        table.items-table th,
-        table.items-table td {
-          border-bottom: 1px solid #d1d5db;
-          padding: 4px 2px;
-          vertical-align: top;
-          word-wrap: break-word;
-        }
-        table.items-table th {
-          text-align: left;
-          border-top: 1px solid #000;
-          border-bottom: 1px solid #000;
-        }
+        table.items-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 10.5px; table-layout: fixed; }
+        table.items-table th, table.items-table td { border-bottom: 1px solid #d1d5db; padding: 4px 2px; vertical-align: top; word-wrap: break-word; }
+        table.items-table th { text-align: left; border-top: 1px solid #000; border-bottom: 1px solid #000; }
         .num { text-align: right; white-space: nowrap; }
-        table.totals-table {
-          width: 100%;
-          border-collapse: collapse;
-          margin-top: 6px;
-          font-size: 11px;
-          table-layout: fixed;
-        }
-        table.totals-table td {
-          border: none;
-          padding: 2px 2px;
-          vertical-align: bottom;
-        }
-        .totals-label {
-          text-align: left;
-          white-space: nowrap;
-          font-weight: 700;
-        }
-        .totals-val {
-          text-align: right;
-          white-space: nowrap;
-          font-weight: 700;
-        }
-        .totals-row-grand td {
-          font-size: 13px;
-          font-weight: 800;
-          padding-top: 4px;
-        }
+        table.totals-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 11px; table-layout: fixed; }
+        table.totals-table td { border: none; padding: 2px 2px; vertical-align: bottom; }
+        .totals-label { text-align: left; white-space: nowrap; font-weight: 700; }
+        .totals-val { text-align: right; white-space: nowrap; font-weight: 700; }
+        .totals-row-grand td { font-size: 13px; font-weight: 800; padding-top: 4px; }
         .summary-row { display: flex; justify-content: space-between; margin: 3px 0; }
         .count-box { border: 1px solid #000; padding: 5px 8px; text-align: center; font-weight: 700; margin: 8px 0; font-size: 11.5px; }
         .credit-box { border-top: 1px dashed #000; padding-top: 6px; margin-top: 6px; font-size: 11px; }
@@ -525,7 +597,6 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
         <div class="muted">මිරිස්වත්ත, බෙන්තොට</div>
         <div class="muted">077-4231250</div>
       </div>
-
       <div class="hr"></div>
       <div style="display:flex; justify-content:space-between; font-size:10.5px; margin-bottom:4px;">
         <span><b>Job No:</b> ${escapeHtml(job.jobNo || "")}</span>
@@ -535,7 +606,6 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
         <span><b>Date:</b> ${escapeHtml(formatDateTime())}</span>
         <span><b>${escapeHtml(methodLabel)}</b></span>
       </div>
-
       <div class="meta-grid">
         <div><b>Vehicle No:</b> ${escapeHtml(job.vehicleNo || "-")}</div>
         <div><b>Model:</b> ${escapeHtml(job.model || job.vehicleModel || "-")}</div>
@@ -544,42 +614,27 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
         <div><b>Mileage:</b> ${job.mileage ? `${escapeHtml(job.mileage)} km` : "-"}</div>
         <div><b>Mechanic:</b> ${escapeHtml(job.mechanic || "-")}</div>
       </div>
-
       <div style="margin-top:6px; font-size:10.5px; color:#000;">
         <b>Complaints / Work Notes:</b>
         <div>${escapeHtml(job.complaints || job.notes || job.workNotes || "-")}</div>
       </div>
-
       <table class="items-table">
         <colgroup>
-          <col style="width:8%;" />
-          <col style="width:14%;" />
-          <col style="width:34%;" />
-          <col style="width:10%;" />
-          <col style="width:16%;" />
-          <col style="width:18%;" />
+          <col style="width:8%;" /><col style="width:14%;" /><col style="width:34%;" />
+          <col style="width:10%;" /><col style="width:16%;" /><col style="width:18%;" />
         </colgroup>
         <thead>
           <tr>
-            <th>#</th>
-            <th>Type</th>
-            <th>Desc</th>
-            <th class="num">Qty</th>
-            <th class="num">Rate</th>
-            <th class="num">Amt</th>
+            <th>#</th><th>Type</th><th>Desc</th>
+            <th class="num">Qty</th><th class="num">Rate</th><th class="num">Amt</th>
           </tr>
         </thead>
         <tbody>${rowsHtml}</tbody>
       </table>
-
       <table class="totals-table">
         <colgroup>
-          <col style="width:8%;" />
-          <col style="width:14%;" />
-          <col style="width:34%;" />
-          <col style="width:10%;" />
-          <col style="width:16%;" />
-          <col style="width:18%;" />
+          <col style="width:8%;" /><col style="width:14%;" /><col style="width:34%;" />
+          <col style="width:10%;" /><col style="width:16%;" /><col style="width:18%;" />
         </colgroup>
         <tbody>
           <tr class="totals-row-grand">
@@ -597,23 +652,15 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
         </tbody>
       </table>
       ${countBoxHtml}
-
       ${
         billCredit > 0 || totalCredit > 0
           ? `
       <div class="credit-box">
-        <div class="summary-row">
-          <span>මෙම බිලෙන් ඔබේ ණය මුදල :</span>
-          <span>${billCredit.toFixed(2)}</span>
-        </div>
-        <div class="summary-row">
-          <span>ඔබගේ මුළු ණය මුදල :</span>
-          <span>${totalCredit.toFixed(2)}</span>
-        </div>
+        <div class="summary-row"><span>මෙම බිලෙන් ඔබේ ණය මුදල :</span><span>${billCredit.toFixed(2)}</span></div>
+        <div class="summary-row"><span>ඔබගේ මුළු ණය මුදල :</span><span>${totalCredit.toFixed(2)}</span></div>
       </div>`
           : ""
       }
-
       <div class="hr"></div>
       <div class="footer">
         <div style="font-weight:700; font-size:11.5px;">ස්තූතියි. නැවත එන්න</div>
@@ -626,7 +673,7 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
       tempDiv.style.position = "fixed";
       tempDiv.style.left = "-9999px";
       tempDiv.style.top = "0";
-      tempDiv.style.width = "576px"; // 80mm නම් 576px දාන්න
+      tempDiv.style.width = "576px";
       tempDiv.style.background = "#fff";
       tempDiv.style.color = "#000";
       tempDiv.style.padding = "10px";
@@ -660,18 +707,8 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
           ${receiptStyles}
           <style>
             @page { size: 80mm auto; margin: 2mm 2mm 2mm 6mm; }
-            body {
-              font-family: Arial, sans-serif;
-              width: 74mm;
-              margin: 0 0 0 auto;
-              padding: 6px 8px 6px 14px;
-              box-sizing: border-box;
-              color: #000;
-              font-size: 11.5px;
-            }
-            @media print {
-              body { width: 74mm; margin: 0 0 0 auto; padding: 0 4px 0 12px; }
-            }
+            body { font-family: Arial, sans-serif; width: 74mm; margin: 0 0 0 auto; padding: 6px 8px 6px 14px; box-sizing: border-box; color: #000; font-size: 11.5px; }
+            @media print { body { width: 74mm; margin: 0 0 0 auto; padding: 0 4px 0 12px; } }
           </style>
         </head>
         <body>
@@ -684,6 +721,8 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
     `);
     win.document.close();
   };
+
+  // Save payment & mark Delivered after Print / Save Only completes
   const handleCheckoutConfirm = async (shouldPrint) => {
     if (!checkoutJob || isSavingCheckout) return;
     setIsSavingCheckout(true);
@@ -695,6 +734,8 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
     const totalCredit = await computeTotalCreditForJob(checkoutJob, billCredit);
 
     const paymentPayload = {
+      status: "delivered",
+      deliveredAt: serverTimestamp(),
       paymentMethod,
       paidAmount,
       balance,
@@ -705,7 +746,10 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
     };
 
     try {
-      await updateDoc(doc(db, "jobCards", checkoutJob.id), sanitizeForFirestore(paymentPayload));
+      await updateDoc(
+        doc(db, "jobCards", checkoutJob.id),
+        sanitizeForFirestore(paymentPayload)
+      );
 
       const jobSnapshot = {
         ...checkoutJob,
@@ -713,11 +757,17 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
         totalAmount: subtotal,
       };
 
+      await syncJobCardToSales(checkoutJob.id, jobSnapshot);
+
       setCheckoutJob(null);
       notify(
         "success",
-        shouldPrint ? "Payment save වෙලා print වෙනවා!" : "Payment save වුණා!",
-        shouldPrint ? "Payment saved & printing!" : "Payment saved!"
+        shouldPrint
+          ? "Delivered ලෙස mark වෙලා print වෙනවා!"
+          : "Delivered ලෙස save වුණා!",
+        shouldPrint
+          ? "Marked Delivered & printing!"
+          : "Saved & marked Delivered!"
       );
 
       if (shouldPrint) {
@@ -759,6 +809,7 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
           name: itemDraft.name.trim(),
           qty,
           price,
+          cost: itemDraft.type === "part" ? Number(itemDraft.cost) || 0 : 0,
         },
       ],
     }));
@@ -795,6 +846,7 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
       name: String(it.name || "").trim(),
       qty: Number(it.qty) || 1,
       price: parsePrice(it.price ?? 0),
+      cost: it.type === "labor" ? 0 : parsePrice(it.cost ?? 0),
     }));
 
     const payload = {
@@ -814,17 +866,43 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
     const cleanPayload = sanitizeForFirestore(payload);
 
     try {
+      let targetJobId = editingJob?.id;
+
       if (editingJob) {
-        await updateDoc(doc(db, "jobCards", editingJob.id), cleanPayload);
-        notify("success", "Job Card update වුණා!", "Job Card updated!");
-      } else {
-        await addDoc(collection(db, "jobCards"), {
-          ...cleanPayload,
-          jobNo: generateJobNo(),
-          createdAt: serverTimestamp(),
+        const prevItems = Array.isArray(editingJob.items) ? editingJob.items : [];
+        const jcRef = doc(db, "jobCards", editingJob.id);
+
+        await runTransaction(db, async (tx) => {
+          await applyStockDeltaInTransaction(tx, prevItems, cleanItems);
+          tx.update(jcRef, cleanPayload);
         });
-        notify("success", "Job Card save වුණා!", "Job Card created!");
+
+        await syncJobCardToSales(editingJob.id, {
+          ...editingJob,
+          ...cleanPayload,
+        });
+        notify("success", "Job Card & Stock update වුණා!", "Job Card & Stock updated!");
+      } else {
+        const newDocRef = doc(collection(db, "jobCards"));
+        targetJobId = newDocRef.id;
+        const jobNo = generateJobNo();
+
+        await runTransaction(db, async (tx) => {
+          await applyStockDeltaInTransaction(tx, [], cleanItems);
+          tx.set(newDocRef, {
+            ...cleanPayload,
+            jobNo,
+            createdAt: serverTimestamp(),
+          });
+        });
+
+        await syncJobCardToSales(targetJobId, {
+          ...cleanPayload,
+          jobNo,
+        });
+        notify("success", "Job Card save වෙලා Stock අඩු වුණා!", "Job Card created & stock deducted!");
       }
+
       setShowModal(false);
       setEditingJob(null);
     } catch (err) {
@@ -836,10 +914,12 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
   const handleQuickStatus = async (job, nextStatus) => {
     setSelectedJob(null);
     try {
-      await updateDoc(doc(db, "jobCards", job.id), {
-        status: nextStatus,
-        updatedAt: serverTimestamp(),
-      });
+      const statusUpdate =
+        nextStatus === "delivered"
+          ? { status: nextStatus, deliveredAt: serverTimestamp(), updatedAt: serverTimestamp() }
+          : { status: nextStatus, updatedAt: serverTimestamp() };
+      await updateDoc(doc(db, "jobCards", job.id), statusUpdate);
+      await syncJobCardToSales(job.id, { ...job, status: nextStatus });
       notify("success", "Status update වුණා!", "Status updated!");
     } catch (err) {
       console.error("Status error:", err);
@@ -850,8 +930,21 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
   const handleDeleteJob = async (job) => {
     setSelectedJob(null);
     try {
-      await deleteDoc(doc(db, "jobCards", job.id));
-      notify("success", "Job Card delete වුණා!", "Job Card deleted!");
+      const prevItems = Array.isArray(job.items) ? job.items : [];
+      const jcRef = doc(db, "jobCards", job.id);
+
+      await runTransaction(db, async (tx) => {
+        await applyStockDeltaInTransaction(tx, prevItems, []);
+        tx.delete(jcRef);
+      });
+
+      try {
+        await deleteDoc(doc(db, "sales", `jobcard_${job.id}`));
+      } catch {
+        // Ignore if not synced
+      }
+
+      notify("success", "Job Card delete වෙලා Stock restore වුණා!", "Job Card deleted & stock restored!");
     } catch (err) {
       console.error("Delete JobCard error:", err);
       notify("error", "Delete කරන්න බැරි වුණා!", "Failed to delete Job Card!");
@@ -872,7 +965,6 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
     window.open(url, "_blank", "noopener,noreferrer");
   };
 
-  // Page (1) Arrow + Enter navigation
   const handlePageKeyDown = (e, idx) => {
     const total = pageNavRefs.current.length;
     if (e.key === "ArrowRight" || e.key === "ArrowDown") {
@@ -889,7 +981,6 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
     }
   };
 
-  // Modal (2) Arrow + Enter navigation (1 -> 15)
   const handleModalStepKeyDown = (e, step, nextStep, prevStep) => {
     if (e.key === "Escape") {
       e.preventDefault();
@@ -1090,7 +1181,7 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
         )}
       </div>
 
-      {/* Card Action Menu */}
+     {/* Card Action Menu */}
       {selectedJob && (
         <div
           onClick={() => setSelectedJob(null)}
@@ -1103,22 +1194,49 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
             <div style={{ fontWeight: 800, textAlign: "center" }}>
               {selectedJob.jobNo} — {selectedJob.vehicleNo}
             </div>
-            <button onClick={() => openEdit(selectedJob)} style={{ padding: "10px", background: "#2563eb", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}>
-              Edit / Add Parts & Labor
-            </button>
-            <button onClick={() => handleQuickStatus(selectedJob, "completed")} style={{ padding: "10px", background: "#16a34a", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}>
-              Mark Completed
-            </button>
-            <button onClick={() => openWhatsApp(selectedJob)} style={{ padding: "10px", background: "#059669", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}>
+
+            {selectedJob.status !== "delivered" && (
+              <button
+                onClick={() => openEdit(selectedJob)}
+                style={{ padding: "10px", background: "#2563eb", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
+              >
+                Edit / Add Parts & Labor
+              </button>
+            )}
+
+            {selectedJob.status !== "delivered" && (
+              selectedJob.status === "completed" ? (
+                <button
+                  onClick={() => handleQuickStatus(selectedJob, "delivered")}
+                  style={{ padding: "10px", background: "#0f766e", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
+                >
+                  Delivered
+                </button>
+              ) : (
+                <button
+                  onClick={() => handleQuickStatus(selectedJob, "completed")}
+                  style={{ padding: "10px", background: "#16a34a", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
+                >
+                  Mark Completed
+                </button>
+              )
+            )}
+
+            <button
+              onClick={() => openWhatsApp(selectedJob)}
+              style={{ padding: "10px", background: "#059669", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
+            >
               Send WhatsApp Update
             </button>
+
             <button
               onClick={() => openCheckoutModal(selectedJob)}
               style={{ padding: "10px", background: "#111827", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
             >
               Print Job Card
             </button>
-            {typeof onConvertToBill === "function" && (
+
+            {typeof onConvertToBill === "function" && selectedJob.status !== "delivered" && (
               <button
                 onClick={() => {
                   const jobToBill = selectedJob;
@@ -1130,17 +1248,25 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
                 Convert to Bill
               </button>
             )}
-            <button onClick={() => handleDeleteJob(selectedJob)} style={{ padding: "10px", background: "#dc2626", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}>
+
+            <button
+              onClick={() => handleDeleteJob(selectedJob)}
+              style={{ padding: "10px", background: "#dc2626", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
+            >
               Delete
             </button>
-            <button onClick={() => setSelectedJob(null)} style={{ padding: "8px", background: "#e5e7eb", border: "none", borderRadius: "6px", fontWeight: 600, cursor: "pointer" }}>
+
+            <button
+              onClick={() => setSelectedJob(null)}
+              style={{ padding: "8px", background: "#e5e7eb", border: "none", borderRadius: "6px", fontWeight: 600, cursor: "pointer" }}
+            >
               Cancel
             </button>
           </div>
         </div>
       )}
 
-      {/* Checkout / Payment Modal (Loyalty Phone & Vehicle No removed) */}
+      {/* Checkout / Payment Modal */}
       {checkoutJob && (
         <div
           onClick={() => !isSavingCheckout && setCheckoutJob(null)}
@@ -1336,7 +1462,7 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
         </div>
       )}
 
-      {/* Create / Edit Job Card Modal (Order 1 -> 15) */}
+      {/* Create / Edit Job Card Modal */}
       {showModal && (
         <div
           onClick={() => setShowModal(false)}
@@ -1415,7 +1541,7 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
               <option value="in_progress">In Progress</option>
               <option value="waiting_parts">Waiting Parts</option>
               <option value="completed">Completed</option>
-              <option value="delivered">Delivered</option>
+              {form.status === "delivered" && <option value="delivered">Delivered</option>}
             </select>
 
             <textarea
@@ -1428,7 +1554,7 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
               style={{ padding: "8px", border: "1px solid #9ca3af", borderRadius: "4px" }}
             />
 
-          {/* Parts & Labor Builder (9 -> 13) */}
+            {/* Parts & Labor Builder */}
             <div style={{ border: "1px solid #cbd5e1", borderRadius: "6px", padding: "10px", background: "#f8fafc" }}>
               <style>{`
                 .mobile-cam-btn {
@@ -1455,6 +1581,7 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
                       productId: undefined,
                       barcode: "",
                       rackNo: "",
+                      cost: 0,
                     }));
                     setShowPartDropdown(false);
                     setShowLaborDropdown(false);
@@ -1494,6 +1621,7 @@ const handlePrintJobCard = (job, paymentSummary = null) => {
                         productId: undefined,
                         barcode: "",
                         rackNo: "",
+                        cost: 0,
                       }));
                       if (itemDraft.type === "part") {
                         setPartSearch(val);

@@ -66,10 +66,13 @@ function CameraScannerModal({ onClose, onDetected }) {
           await videoRef.current.play();
         }
 
-        const hasBarcodeDetector = typeof window !== "undefined" && "BarcodeDetector" in window;
+        const hasBarcodeDetector =
+          typeof window !== "undefined" && "BarcodeDetector" in window;
         if (!hasBarcodeDetector) {
           if (active) {
-            setStatusText("Camera open වුණා. Auto-detect නැත්නම් code එක type කරන්න.");
+            setStatusText(
+              "Camera open වුණා. Auto-detect නැත්නම් code එක type කරන්න."
+            );
           }
           return;
         }
@@ -115,7 +118,9 @@ function CameraScannerModal({ onClose, onDetected }) {
       } catch (err) {
         console.error("Camera scanner error:", err);
         if (active) {
-          setStatusText("Camera permission ලැබුණේ නෑ හෝ camera busy. Code එක manual දමන්න.");
+          setStatusText(
+            "Camera permission ලැබුණේ නෑ හෝ camera busy. Code එක manual දමන්න."
+          );
         }
       }
     };
@@ -195,20 +200,22 @@ function CameraScannerModal({ onClose, onDetected }) {
           }}
         >
           <video
-  ref={videoRef}
-  autoPlay
-  playsInline
-  muted
-  style={{
-    width: "100%",
-    height: "100%",
-    objectFit: "contain",
-    display: "block",
-  }}
-/>
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+              display: "block",
+            }}
+          />
         </div>
 
-        <div style={{ fontSize: "13px", color: "#d4d4d8", marginBottom: "12px" }}>
+        <div
+          style={{ fontSize: "13px", color: "#d4d4d8", marginBottom: "12px" }}
+        >
           {statusText}
         </div>
 
@@ -259,6 +266,14 @@ export default function Purchases() {
   const [searchResults, setSearchResults] = useState([]);
   const [hasSearched, setHasSearched] = useState(false);
 
+  // Edit Purchase Modal states
+  const [editingPurchase, setEditingPurchase] = useState(null);
+  const [editPrice, setEditPrice] = useState("");
+  const [editQty, setEditQty] = useState("");
+  const [editRemark, setEditRemark] = useState("");
+  const [syncProductCost, setSyncProductCost] = useState(true);
+  const [savingEdit, setSavingEdit] = useState(false);
+
   // Camera scanner target: null | "purchase" | "search"
   const [scannerTarget, setScannerTarget] = useState(null);
 
@@ -279,7 +294,6 @@ export default function Purchases() {
   // ඩේටාබේස් එකෙන් ඩේටා ලබා ගැනීම (Products සහ Purchases)
   const fetchData = async () => {
     try {
-      // 1. Products ටික අරන් මැප් කරගැනීම (Barcode එකෙන් Item Name එක සෙවීමට)
       const prodSnapshot = await getDocs(collection(db, "products"));
       const map = {};
       prodSnapshot.docs.forEach((docSnap) => {
@@ -293,7 +307,6 @@ export default function Purchases() {
       });
       setProductsMap(map);
 
-      // 2. Purchases ටික ටේබල් එකට ලබා ගැනීම
       const purSnapshot = await getDocs(collection(db, "purchases"));
       const list = purSnapshot.docs.map((docSnap) => ({
         id: docSnap.id,
@@ -328,6 +341,98 @@ export default function Purchases() {
     setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
   };
 
+  // Edit Modal Open කිරීම
+  const openEditPurchase = (item) => {
+    if (!item?.id) return;
+    setEditingPurchase(item);
+    setEditPrice(String(item.price ?? item.cost ?? 0));
+    setEditQty(String(item.qty ?? 0));
+    setEditRemark(item.remark ?? "");
+    setSyncProductCost(true);
+  };
+
+  // Edit Purchase Save කිරීම (Firestore + Local State + Search Results)
+  const handleSavePurchaseEdit = async (e) => {
+    e.preventDefault();
+    if (!editingPurchase?.id) return;
+
+    const parsedPrice = parseFloat(editPrice);
+    const parsedQty = parseInt(editQty, 10);
+
+    if (
+      !Number.isFinite(parsedPrice) ||
+      parsedPrice < 0 ||
+      !Number.isFinite(parsedQty) ||
+      parsedQty <= 0
+    ) {
+      await showRoundAlert({
+        icon: "warning",
+        title: "දැනුම්දීමයි",
+        text: "නිවැරදි Price සහ Qty (1ට වැඩි) ඇතුළත් කරන්න!",
+      });
+      return;
+    }
+
+    const newTotal = parsedPrice * parsedQty;
+    setSavingEdit(true);
+
+    try {
+      await updateDoc(doc(db, "purchases", editingPurchase.id), {
+        price: parsedPrice,
+        cost: parsedPrice,
+        qty: parsedQty,
+        total: newTotal,
+        remark: editRemark,
+      });
+
+      if (syncProductCost && editingPurchase.barcode) {
+        const trimmedBarcode = String(editingPurchase.barcode).trim();
+        const q = query(
+          collection(db, "products"),
+          where("upc_code", "==", trimmedBarcode)
+        );
+        const querySnapshot = await getDocs(q);
+        if (!querySnapshot.empty) {
+          const productDoc = querySnapshot.docs[0];
+          await updateDoc(doc(db, "products", productDoc.id), {
+            cost: parsedPrice,
+          });
+        }
+      }
+
+      const patchRow = (row) =>
+        row.id === editingPurchase.id
+          ? {
+              ...row,
+              price: parsedPrice,
+              cost: parsedPrice,
+              qty: parsedQty,
+              total: newTotal,
+              remark: editRemark,
+            }
+          : row;
+
+      setPurchasesList((prev) => prev.map(patchRow));
+      setSearchResults((prev) => prev.map(patchRow));
+      setEditingPurchase(null);
+
+      await showRoundAlert({
+        icon: "success",
+        title: "සාර්ථකයි",
+        text: "Purchase record එක සාර්ථකව Update විය!",
+      });
+    } catch (error) {
+      console.error("Error updating purchase:", error);
+      await showRoundAlert({
+        icon: "error",
+        title: "දෝෂයකි",
+        text: "Update කිරීමේදී දෝෂයක් ඇති විය.",
+      });
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   // Search Modal එක Open කිරීම
   const handleOpenSearchModal = () => {
     setSearchBarcode("");
@@ -360,7 +465,6 @@ export default function Purchases() {
         ...docSnap.data(),
       }));
 
-      // අලුත් දින අනුව පිළිවෙළට සකස් කිරීම
       matches.sort((a, b) =>
         String(b.invoiceDate || "").localeCompare(String(a.invoiceDate || ""))
       );
@@ -401,7 +505,6 @@ export default function Purchases() {
     }
   };
 
-  // Barcode එක ටයිප් කරන විට අදාළ Item Name එක ඔටෝ සෙවීම
   const handleBarcodeChange = (e) => {
     applyBarcodeValue(e.target.value);
   };
@@ -412,7 +515,11 @@ export default function Purchases() {
       (window.location.hostname === "localhost" ||
         window.location.hostname === "127.0.0.1");
 
-    if (typeof window !== "undefined" && !window.isSecureContext && !isLocalhost) {
+    if (
+      typeof window !== "undefined" &&
+      !window.isSecureContext &&
+      !isLocalhost
+    ) {
       await showRoundAlert({
         icon: "warning",
         title: "HTTPS අවශ්‍යයි",
@@ -437,7 +544,6 @@ export default function Purchases() {
     }
   };
 
-  // ෆෝම් එක හිස් කිරීම (Clear)
   const handleClear = () => {
     setInvoiceNo("");
     setInvoiceDate("");
@@ -448,7 +554,6 @@ export default function Purchases() {
     setRemark("");
   };
 
-  // ඩේටා ෆයර්බේස් එකට සේව් කිරීම සහ Products වල Cost එක Update කිරීම
   const handleSave = async (e) => {
     e.preventDefault();
     if (!invoiceNo || !barcode || !price || !qty) {
@@ -462,23 +567,22 @@ export default function Purchases() {
 
     try {
       const parsedPrice = parseFloat(price);
-      const total = parsedPrice * parseInt(qty, 10);
+      const parsedQty = parseInt(qty, 10);
+      const total = parsedPrice * parsedQty;
       const trimmedBarcode = barcode.trim();
 
-      // 1. Purchases collection එකට අලුත් තොග මිලදී ගැනීම සේව් කිරීම
       await addDoc(collection(db, "purchases"), {
         invoiceNo,
         invoiceDate: invoiceDate || new Date().toISOString().split("T")[0],
         barcode: trimmedBarcode,
         itemName: itemName || "Unknown Item",
         price: parsedPrice,
-        cost: parsedPrice, // මිලදීගත් මිල cost ලෙසද සුරකිනු ලැබේ
-        qty: parseInt(qty, 10),
+        cost: parsedPrice,
+        qty: parsedQty,
         total,
         remark,
       });
 
-      // 2. Products collection එකේ ඇති අදාළ භාණ්ඩයේ cost එකත් මෙම නව මිලට Update කිරීම
       const q = query(
         collection(db, "products"),
         where("upc_code", "==", trimmedBarcode)
@@ -510,6 +614,9 @@ export default function Purchases() {
     }
   };
 
+  const previewEditTotal =
+    (parseFloat(editPrice) || 0) * (parseInt(editQty, 10) || 0);
+
   return (
     <div style={{ width: "100%", color: "#fff" }}>
       {/* ඉහළ ශීර්ෂය සහ බොත්තම් */}
@@ -529,6 +636,7 @@ export default function Purchases() {
         <h2 style={{ margin: 0 }}>Purches Products</h2>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
           <button
+            type="button"
             onClick={() => setShowModal(true)}
             style={{
               background: "#e53935",
@@ -543,6 +651,7 @@ export default function Purchases() {
             Purches Item
           </button>
           <button
+            type="button"
             onClick={handleOpenSearchModal}
             style={{
               background: "#ffb300",
@@ -610,6 +719,9 @@ export default function Purchases() {
               <th style={{ padding: "12px", borderBottom: "1px solid #444" }}>
                 Remark
               </th>
+              <th style={{ padding: "12px", borderBottom: "1px solid #444" }}>
+                Action
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -628,10 +740,30 @@ export default function Purchases() {
                   <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
                     {item.itemName}
                   </td>
-                  <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
+                  <td
+                    onClick={() => openEditPurchase(item)}
+                    title="Click to edit Price / Qty"
+                    style={{
+                      padding: "12px",
+                      borderBottom: "1px solid #444",
+                      cursor: "pointer",
+                      color: "#93c5fd",
+                      fontWeight: "600",
+                    }}
+                  >
                     {item.price}
                   </td>
-                  <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
+                  <td
+                    onClick={() => openEditPurchase(item)}
+                    title="Click to edit Price / Qty"
+                    style={{
+                      padding: "12px",
+                      borderBottom: "1px solid #444",
+                      cursor: "pointer",
+                      color: "#93c5fd",
+                      fontWeight: "600",
+                    }}
+                  >
                     {item.qty}
                   </td>
                   <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
@@ -640,11 +772,29 @@ export default function Purchases() {
                   <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
                     {item.remark}
                   </td>
+                  <td style={{ padding: "12px", borderBottom: "1px solid #444" }}>
+                    <button
+                      type="button"
+                      onClick={() => openEditPurchase(item)}
+                      style={{
+                        background: "#2563eb",
+                        color: "#fff",
+                        border: "none",
+                        borderRadius: "4px",
+                        padding: "6px 10px",
+                        fontSize: "12px",
+                        fontWeight: "700",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Edit
+                    </button>
+                  </td>
                 </tr>
               ))
             ) : (
               <tr>
-                <td colSpan="8" style={{ textAlign: "center", padding: "20px" }}>
+                <td colSpan="9" style={{ textAlign: "center", padding: "20px" }}>
                   No purchases found.
                 </td>
               </tr>
@@ -652,6 +802,186 @@ export default function Purchases() {
           </tbody>
         </table>
       </div>
+
+      {/* Edit Purchase Modal (Price & Qty Correction) */}
+      {editingPurchase && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.8)",
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            zIndex: 1500,
+            padding: "16px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              background: "#1f2937",
+              color: "#fff",
+              padding: "24px",
+              borderRadius: "8px",
+              width: "100%",
+              maxWidth: "440px",
+              boxShadow: "0 16px 36px rgba(0,0,0,0.65)",
+              boxSizing: "border-box",
+            }}
+          >
+            <h3 style={{ marginTop: 0, marginBottom: "6px" }}>Edit Purchase</h3>
+            <div
+              style={{
+                fontSize: "13px",
+                color: "#d1d5db",
+                marginBottom: "16px",
+              }}
+            >
+              Invoice: <b>{editingPurchase.invoiceNo}</b> |{" "}
+              {editingPurchase.itemName || editingPurchase.barcode}
+            </div>
+
+            <form onSubmit={handleSavePurchaseEdit}>
+              <div style={{ marginBottom: "12px" }}>
+                <label
+                  style={{ display: "block", fontWeight: "700", marginBottom: "5px" }}
+                >
+                  Price
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={editPrice}
+                  onChange={(e) => setEditPrice(e.target.value)}
+                  required
+                  style={{
+                    width: "100%",
+                    padding: "9px 10px",
+                    borderRadius: "4px",
+                    border: "1px solid #4b5563",
+                    background: "#111827",
+                    color: "#fff",
+                    boxSizing: "border-box",
+                  }}
+                />
+              </div>
+
+              <div style={{ marginBottom: "12px" }}>
+                <label
+                  style={{ display: "block", fontWeight: "700", marginBottom: "5px" }}
+                >
+                  Qty
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={editQty}
+                  onChange={(e) => setEditQty(e.target.value)}
+                  required
+                  style={{
+                    width: "100%",
+                    padding: "9px 10px",
+                    borderRadius: "4px",
+                    border: "1px solid #4b5563",
+                    background: "#111827",
+                    color: "#fff",
+                    boxSizing: "border-box",
+                  }}
+                />
+              </div>
+
+              <div style={{ marginBottom: "12px" }}>
+                <label
+                  style={{ display: "block", fontWeight: "700", marginBottom: "5px" }}
+                >
+                  Remark
+                </label>
+                <input
+                  type="text"
+                  value={editRemark}
+                  onChange={(e) => setEditRemark(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: "9px 10px",
+                    borderRadius: "4px",
+                    border: "1px solid #4b5563",
+                    background: "#111827",
+                    color: "#fff",
+                    boxSizing: "border-box",
+                  }}
+                />
+              </div>
+
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  fontSize: "13px",
+                  color: "#e5e7eb",
+                  marginBottom: "14px",
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={syncProductCost}
+                  onChange={(e) => setSyncProductCost(e.target.checked)}
+                />
+                Also update Product Cost in products collection
+              </label>
+
+              <div
+                style={{
+                  background: "#111827",
+                  padding: "10px 12px",
+                  borderRadius: "4px",
+                  marginBottom: "16px",
+                  fontWeight: "700",
+                  color: "#4ade80",
+                }}
+              >
+                New Total: Rs. {previewEditTotal.toFixed(2)}
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+                <button
+                  type="button"
+                  onClick={() => setEditingPurchase(null)}
+                  style={{
+                    background: "#6b7280",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: "4px",
+                    padding: "9px 16px",
+                    fontWeight: "700",
+                    cursor: "pointer",
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  style={{
+                    background: "#22c55e",
+                    color: "#000",
+                    border: "none",
+                    borderRadius: "4px",
+                    padding: "9px 18px",
+                    fontWeight: "700",
+                    cursor: "pointer",
+                  }}
+                >
+                  {savingEdit ? "Saving..." : "Save Update"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Search Item Pop-up Modal Box */}
       {showSearchModal && (
@@ -749,22 +1079,22 @@ export default function Purchases() {
                     }}
                   />
                   <button
-  type="button"
-  className="mobile-cam-btn"
-  onClick={() => openCameraScanner("search")}
-  title="Scan Barcode with Camera"
-  aria-label="Scan Barcode with Camera"
-  style={{
-    background: "#1f2937",
-    color: "#fff",
-    border: "none",
-    padding: "10px 12px",
-    fontSize: "16px",
-    cursor: "pointer",
-  }}
->
-  📷
-</button>
+                    type="button"
+                    className="mobile-cam-btn"
+                    onClick={() => openCameraScanner("search")}
+                    title="Scan Barcode with Camera"
+                    aria-label="Scan Barcode with Camera"
+                    style={{
+                      background: "#1f2937",
+                      color: "#fff",
+                      border: "none",
+                      padding: "10px 12px",
+                      fontSize: "16px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    📷
+                  </button>
                 </div>
               </div>
 
@@ -881,6 +1211,9 @@ export default function Purchases() {
                         <th style={{ padding: "10px", borderBottom: "1px solid #444" }}>
                           Remark
                         </th>
+                        <th style={{ padding: "10px", borderBottom: "1px solid #444" }}>
+                          Action
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -910,6 +1243,24 @@ export default function Purchases() {
                           </td>
                           <td style={{ padding: "10px", borderBottom: "1px solid #333" }}>
                             {row.remark || "-"}
+                          </td>
+                          <td style={{ padding: "10px", borderBottom: "1px solid #333" }}>
+                            <button
+                              type="button"
+                              onClick={() => openEditPurchase(row)}
+                              style={{
+                                background: "#2563eb",
+                                color: "#fff",
+                                border: "none",
+                                borderRadius: "4px",
+                                padding: "4px 8px",
+                                fontSize: "12px",
+                                fontWeight: "700",
+                                cursor: "pointer",
+                              }}
+                            >
+                              Edit
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -966,7 +1317,15 @@ export default function Purchases() {
             </h2>
 
             <form onSubmit={handleSave}>
-              <div style={{ display: "flex", marginBottom: "12px", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  marginBottom: "12px",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "6px",
+                }}
+              >
                 <label style={{ width: "130px", fontWeight: "bold", color: "#000" }}>
                   Invoice No
                 </label>
@@ -987,7 +1346,15 @@ export default function Purchases() {
                 />
               </div>
 
-              <div style={{ display: "flex", marginBottom: "12px", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  marginBottom: "12px",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "6px",
+                }}
+              >
                 <label style={{ width: "130px", fontWeight: "bold", color: "#000" }}>
                   Invoice Date
                 </label>
@@ -1007,7 +1374,15 @@ export default function Purchases() {
                 />
               </div>
 
-              <div style={{ display: "flex", marginBottom: "12px", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  marginBottom: "12px",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "6px",
+                }}
+              >
                 <label style={{ width: "130px", fontWeight: "bold", color: "#000" }}>
                   Barcode
                 </label>
@@ -1039,26 +1414,34 @@ export default function Purchases() {
                     required
                   />
                   <button
-  type="button"
-  className="mobile-cam-btn"
-  onClick={() => openCameraScanner("purchase")}
-  title="Scan Barcode with Camera"
-  aria-label="Scan Barcode with Camera"
-  style={{
-    background: "#111827",
-    color: "#fff",
-    border: "none",
-    padding: "8px 11px",
-    fontSize: "15px",
-    cursor: "pointer",
-  }}
->
-  📷
-</button>
+                    type="button"
+                    className="mobile-cam-btn"
+                    onClick={() => openCameraScanner("purchase")}
+                    title="Scan Barcode with Camera"
+                    aria-label="Scan Barcode with Camera"
+                    style={{
+                      background: "#111827",
+                      color: "#fff",
+                      border: "none",
+                      padding: "8px 11px",
+                      fontSize: "15px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    📷
+                  </button>
                 </div>
               </div>
 
-              <div style={{ display: "flex", marginBottom: "12px", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  marginBottom: "12px",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "6px",
+                }}
+              >
                 <label style={{ width: "130px", fontWeight: "bold", color: "#000" }}>
                   Item Name
                 </label>
@@ -1079,7 +1462,15 @@ export default function Purchases() {
                 />
               </div>
 
-              <div style={{ display: "flex", marginBottom: "12px", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  marginBottom: "12px",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "6px",
+                }}
+              >
                 <label style={{ width: "130px", fontWeight: "bold", color: "#000" }}>
                   Price
                 </label>
@@ -1100,7 +1491,15 @@ export default function Purchases() {
                 />
               </div>
 
-              <div style={{ display: "flex", marginBottom: "12px", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  marginBottom: "12px",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "6px",
+                }}
+              >
                 <label style={{ width: "130px", fontWeight: "bold", color: "#000" }}>
                   Qty
                 </label>
@@ -1121,7 +1520,15 @@ export default function Purchases() {
                 />
               </div>
 
-              <div style={{ display: "flex", marginBottom: "20px", alignItems: "flex-start", flexWrap: "wrap", gap: "6px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  marginBottom: "20px",
+                  alignItems: "flex-start",
+                  flexWrap: "wrap",
+                  gap: "6px",
+                }}
+              >
                 <label
                   style={{
                     width: "130px",

@@ -58,12 +58,31 @@ function Dashboard() {
 
   const getDocTimestampMs = (data) => {
     if (!data) return 0;
+    if (data.completedAt?.toMillis) return data.completedAt.toMillis();
     if (data.createdAt?.toMillis) return data.createdAt.toMillis();
     if (data.timestamp?.toMillis) return data.timestamp.toMillis();
+    if (data.completedAt?.seconds) return data.completedAt.seconds * 1000;
     if (data.createdAt?.seconds) return data.createdAt.seconds * 1000;
     if (data.timestamp?.seconds) return data.timestamp.seconds * 1000;
     const dateVal = data.date || data.invoiceDate || data.invoice_date;
     return parseDateStringMs(dateVal, data.time);
+  };
+
+  const formatMsToDateStr = (ms) => {
+    if (!ms) return "";
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return "";
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}/${m}/${day}`;
+  };
+
+  const formatMsToTimeStr = (ms) => {
+    if (!ms) return "";
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   };
 
   useEffect(() => {
@@ -151,7 +170,7 @@ function Dashboard() {
 
         setProductsCostMap(productsMap);
 
-        // FIFO Batch Queue සකස් කිරීම (පරණම purchase batch එක මුලින් එන සේ)
+        // FIFO Batch Queue සකස් කිරීම
         const fifoBatchesByBarcode = {};
         const sortedPurchases = [...rawPurchases].sort((a, b) => {
           const timeA = getDocTimestampMs(a);
@@ -188,6 +207,8 @@ function Dashboard() {
         let tProfit = 0;
         let tBillsCount = 0;
         let billsList = [];
+        const convertedJobIds = new Set();
+        const convertedJobNos = new Set();
 
         const now = new Date();
         const year = now.getFullYear();
@@ -196,10 +217,13 @@ function Dashboard() {
         const todayDateStr = `${year}/${month}/${day}`;
 
         billsSnapshot.docs.forEach((docSnap) => {
-          billsList.push({ id: docSnap.id, ...docSnap.data() });
+          const data = docSnap.data();
+          if (data.jobCardId) convertedJobIds.add(String(data.jobCardId));
+          if (data.jobNo) convertedJobNos.add(String(data.jobNo));
+          billsList.push({ id: docSnap.id, ...data });
         });
 
-        // FIFO සඳහා bills කාලානුක්‍රමිකව sort කිරීම (පරණම bill එක මුලින්)
+        // FIFO සඳහා bills කාලානුක්‍රමිකව sort කිරීම
         const chronologicalBills = [...billsList].sort(
           (a, b) => getDocTimestampMs(a) - getDocTimestampMs(b)
         );
@@ -234,7 +258,6 @@ function Dashboard() {
                 }
               }
 
-              // Batch stock ඉවර වී තවත් qty ඉතිරි නම් fallback cost පාවිච්චි කිරීම
               if (neededQty > 0) {
                 let fallbackCost = parseFloat(
                   item.cost ||
@@ -257,9 +280,10 @@ function Dashboard() {
 
           profitByBillId[bill.id] = billFifoProfit;
 
+          const billMs = getDocTimestampMs(bill);
           const billDateOnly = bill.date
             ? bill.date.split(" ")[0].replace(/-/g, "/")
-            : "";
+            : formatMsToDateStr(billMs);
 
           if (billDateOnly === todayDateStr) {
             tSales += parseFloat(bill.total || 0);
@@ -268,7 +292,6 @@ function Dashboard() {
           }
 
           if (resetCutoffMs > 0) {
-            const billMs = getDocTimestampMs(bill);
             if (billMs > 0 && billMs < resetCutoffMs) return;
           }
 
@@ -283,6 +306,63 @@ function Dashboard() {
           }
         });
 
+        // 3b. `sales` collection එකෙන් synced Job Cards (`source === "job_card"`) double-count නොවෙන්න merge කිරීම
+        try {
+          const salesSnapshot = await getDocs(collection(db, "sales"));
+          const seenSaleKeys = new Set();
+
+          salesSnapshot.docs.forEach((docSnap) => {
+            const sale = docSnap.data();
+            if (sale.source !== "job_card") return;
+
+            const jobCardId = String(
+              sale.jobCardId || docSnap.id.replace(/^jobcard_/, "")
+            );
+            const jobNo = String(sale.jobNo || "");
+
+            if (convertedJobIds.has(jobCardId) || (jobNo && convertedJobNos.has(jobNo))) {
+              return;
+            }
+
+            const dedupKey = `jobcard_${jobCardId}`;
+            if (seenSaleKeys.has(dedupKey)) return;
+            seenSaleKeys.add(dedupKey);
+
+            const saleMs = getDocTimestampMs(sale);
+            const saleDateOnly = sale.date
+              ? String(sale.date).split(" ")[0].replace(/-/g, "/")
+              : formatMsToDateStr(saleMs);
+            const saleTimeStr = sale.time || formatMsToTimeStr(saleMs);
+            const saleTotal = parseFloat(sale.total ?? sale.subtotal ?? 0) || 0;
+            const saleProfit = parseFloat(sale.profit ?? 0) || 0;
+
+            const normalizedEntry = {
+              id: docSnap.id,
+              bill_no: jobNo || jobCardId,
+              date: saleDateOnly,
+              time: saleTimeStr,
+              cashier: cashier || "JobCard",
+              total: saleTotal,
+              source: "job_card",
+              createdAt: sale.completedAt || sale.createdAt,
+              items: [],
+            };
+
+            chronologicalBills.push(normalizedEntry);
+            profitByBillId[docSnap.id] = saleProfit;
+
+            if (saleDateOnly === todayDateStr) {
+              tSales += saleTotal;
+              tBillsCount++;
+              tProfit += saleProfit;
+            }
+          });
+        } catch (e) {
+          console.log("Sales sync read skipped:", e);
+        }
+
+        chronologicalBills.sort((a, b) => getDocTimestampMs(a) - getDocTimestampMs(b));
+
         setBillFifoProfits(profitByBillId);
         setTodaySales(tSales);
         setTodayProfit(tProfit);
@@ -290,7 +370,7 @@ function Dashboard() {
         setRecentBills(chronologicalBills.slice(-5).reverse());
         setAllBills(chronologicalBills);
 
-        // 4. Stock.jsx සමඟ සමානව දැනට පවතින Products වල Low Stock (Stock <= 5) items සහ ගණන ගණනය කිරීම
+        // 4. Stock.jsx සමඟ සමානව Low Stock (Stock <= 5) ගණනය කිරීම
         const lowItems = [];
         validBarcodes.forEach((barcode) => {
           const purQty = purchaseTotals[barcode] || 0;
@@ -319,7 +399,7 @@ function Dashboard() {
     };
 
     fetchDashboardData();
-  }, []);
+  }, [cashier]);
 
   // තෝරාගත් මාසයට අදාළව Top 10 Selling Items සහ Monthly Revenue/FIFO Profit ගණනය කිරීම
   useEffect(() => {
@@ -336,8 +416,10 @@ function Dashboard() {
     let totalProf = 0;
 
     allBills.forEach((bill) => {
-      if (bill.date) {
-        const billDateObj = new Date(bill.date);
+      const ms = getDocTimestampMs(bill);
+      const effectiveDate = bill.date || formatMsToDateStr(ms);
+      if (effectiveDate) {
+        const billDateObj = new Date(effectiveDate.replace(/\//g, "-"));
         if (!isNaN(billDateObj.getTime())) {
           const bYear = String(billDateObj.getFullYear());
           const bMonth = String(billDateObj.getMonth() + 1).padStart(2, "0");
