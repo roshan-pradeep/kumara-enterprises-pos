@@ -17,6 +17,7 @@ import { db } from "./firebase";
 import { isAndroid, printHtmlElementViaRawBt } from "./mobilePrintHelper";
 import CameraScannerModal from "./CameraScannerModal";
 
+// Escape HTML entities before injecting dynamic values into print templates
 const escapeHtml = (str) =>
   String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -24,6 +25,7 @@ const escapeHtml = (str) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
+// Job card status badges and colors
 const STATUS_META = {
   pending: { labelSi: "Pending", labelEn: "Pending", bg: "#fef3c7", color: "#92400e" },
   in_progress: { labelSi: "In Progress", labelEn: "In Progress", bg: "#dbeafe", color: "#1e40af" },
@@ -32,6 +34,7 @@ const STATUS_META = {
   delivered: { labelSi: "Delivered", labelEn: "Delivered", bg: "#e5e7eb", color: "#111827" },
 };
 
+// Delivered jobs are excluded from top filter tabs and accessed via All / action menu
 const FILTER_KEYS = ["all", "pending", "in_progress", "waiting_parts", "completed"];
 
 const emptyForm = {
@@ -57,11 +60,23 @@ const emptyItemDraft = {
   cost: 0,
 };
 
+// Shared read-only style for the View Job Card modal
+const readOnlyFieldStyle = {
+  padding: "9px 11px",
+  border: "1px solid #cbd5e1",
+  borderRadius: "4px",
+  background: "#f9fafb",
+  color: "#111827",
+  fontSize: "13.5px",
+  outline: "none",
+};
+
 const generateJobNo = () => {
   const n = Math.floor(1000 + Math.random() * 9000);
   return `JC-${n}`;
 };
 
+// Normalize Sri Lankan phone numbers for wa.me links
 const normalizePhoneForWa = (phone) => {
   const digits = String(phone || "").replace(/\D/g, "");
   if (!digits) return "";
@@ -75,6 +90,7 @@ const parsePrice = (val) => {
   return Number.isFinite(num) ? num : 0;
 };
 
+// Convert undefined fields to null so Firestore accepts payloads cleanly
 const sanitizeForFirestore = (value) => {
   if (value === undefined) return null;
   if (value === null || typeof value !== "object") return value;
@@ -103,6 +119,20 @@ const formatDateTime = (d = new Date()) => {
   return `${yyyy}/${mm}/${dd} ${pad(h)}:${min} ${ampm}`;
 };
 
+// Format Firestore Timestamp, Date, or string for read-only display
+const formatJobDateTime = (job) => {
+  const raw = job?.createdAt || job?.date || job?.jobDate;
+  if (!raw) return "—";
+  if (typeof raw?.toDate === "function") {
+    return raw.toDate().toLocaleString();
+  }
+  if (raw instanceof Date) {
+    return raw.toLocaleString();
+  }
+  return String(raw);
+};
+
+// Aggregate spare-part quantities by product ID for stock delta calculations
 const aggregatePartsByProduct = (items = [], productsList = []) => {
   const map = new Map();
   for (const it of items) {
@@ -137,12 +167,12 @@ export default function JobCardManager({
   const [searchText, setSearchText] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  // Create / Edit modal
+  // Create / Edit modal state
   const [showModal, setShowModal] = useState(false);
   const [editingJob, setEditingJob] = useState(null);
   const [form, setForm] = useState(emptyForm);
 
-  // Checkout / Payment modal
+  // Checkout / Payment modal state
   const [checkoutJob, setCheckoutJob] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [paidInput, setPaidInput] = useState("");
@@ -160,8 +190,9 @@ export default function JobCardManager({
   const [showLaborDropdown, setShowLaborDropdown] = useState(false);
   const [activeLaborIndex, setActiveLaborIndex] = useState(0);
 
-  // Selected card action menu
+  // Action menu & read-only View Job Card modal state
   const [selectedJob, setSelectedJob] = useState(null);
+  const [viewingJob, setViewingJob] = useState(null);
 
   const pageNavRefs = useRef([]);
   const modalRefs = useRef([]);
@@ -221,13 +252,14 @@ export default function JobCardManager({
     return () => unsubServices();
   }, []);
 
+  // Restore focus to page controls when modals close
   useEffect(() => {
-    if (showModal || selectedJob || checkoutJob) return;
+    if (showModal || selectedJob || checkoutJob || viewingJob) return;
     const t = setTimeout(() => {
       pageNavRefs.current[0]?.focus();
     }, 60);
     return () => clearTimeout(t);
-  }, [showModal, selectedJob, checkoutJob]);
+  }, [showModal, selectedJob, checkoutJob, viewingJob]);
 
   useEffect(() => {
     if (!showModal) return;
@@ -257,12 +289,15 @@ export default function JobCardManager({
       return sum + (rate - cost) * qty;
     }, 0);
 
-  // Apply stock delta for a Job Card (prevItems -> nextItems) inside transaction
+  // Apply stock delta inside Firestore transaction: ALL tx.get() reads before ANY tx.update() writes
   const applyStockDeltaInTransaction = async (tx, prevItems = [], nextItems = []) => {
     const prevMap = aggregatePartsByProduct(prevItems, products);
     const nextMap = aggregatePartsByProduct(nextItems, products);
     const allProductIds = new Set([...prevMap.keys(), ...nextMap.keys()]);
 
+    const updates = [];
+
+    // 1. Read all affected product documents first
     for (const prodId of allProductIds) {
       const prevQty = prevMap.get(prodId) || 0;
       const nextQty = nextMap.get(prodId) || 0;
@@ -278,11 +313,16 @@ export default function JobCardManager({
       const currentVal = Number(data.stock ?? data.qty ?? 0);
       const updatedVal = Math.max(0, currentVal - delta);
 
+      updates.push({ prodRef, fieldKey, updatedVal });
+    }
+
+    // 2. Apply all stock updates after reads complete
+    for (const { prodRef, fieldKey, updatedVal } of updates) {
       tx.update(prodRef, { [fieldKey]: updatedVal });
     }
   };
 
-  // Sync Completed / Delivered Job Card to `sales` collection (deterministic doc ID prevents double-counting)
+  // Sync Completed / Delivered Job Card to `sales` using a deterministic ID to prevent duplicates
   const syncJobCardToSales = async (jobId, jobData) => {
     const salesRef = doc(db, "sales", `jobcard_${jobId}`);
     const isBilledStatus = jobData.status === "completed" || jobData.status === "delivered";
@@ -484,6 +524,7 @@ export default function JobCardManager({
     [checkoutTotal, checkoutPaid]
   );
 
+  // Sum prior credit balances for the same phone or vehicle number
   const computeTotalCreditForJob = async (job, billCredit) => {
     const cleanPhone = String(job.phone || "").replace(/\D/g, "");
     const cleanVehicle = String(job.vehicleNo || "").trim().toUpperCase();
@@ -525,6 +566,7 @@ export default function JobCardManager({
     return previousCredit + billCredit;
   };
 
+  // Thermal receipt / RawBT printing for a job card
   const handlePrintJobCard = (job, paymentSummary = null) => {
     const items = Array.isArray(job.items) ? job.items : [];
     const partItems = items.filter((it) => it?.type !== "labor");
@@ -568,8 +610,8 @@ export default function JobCardManager({
       <style>
         .center { text-align: center; }
         .logo { max-width: 105px; height: auto; display: block; margin: 0 auto 4px; }
-        .brand-en { font-weight: 800; font-size: 10px; letter-spacing: 0.5px; }
-        .brand-si { font-size: 14.5px; font-weight: 700; margin-top: 2px; }
+        .brand-en { font-weight: 800; font-size: 8px; letter-spacing: 0.5px; }
+        .brand-si { font-size: 8px; font-weight: 700; margin-top: 2px; }
         .muted { font-size: 10.5px; color: #000; }
         .hr { border-top: 1px dashed #000; margin: 7px 0; }
         .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 6px; font-size: 10.5px; }
@@ -592,8 +634,8 @@ export default function JobCardManager({
     const receiptBodyHtml = `
       <div class="center">
         <img class="logo" src="/logo.png" alt="Kumara Enterprises" onerror="this.style.display='none'" />
-        <div class="brand-en">KUMARA ENTERPRISES & SERVICE CENTRE</div>
-        <div class="brand-si">කුමාර එන්ටර්ප්‍රයිසස් ඇන්ඩ් සර්විස් සෙන්ටර්</div>
+        <div class="brand-en">KUMARA ENTERPRISES & BAJAJ SERVICE CENTRE</div>
+        <div class="brand-si">කුමාර එන්ටර්ප්‍රයිසස් ඇන්ඩ් බජාජ් සර්විස් සෙන්ටර්</div>
         <div class="muted">මිරිස්වත්ත, බෙන්තොට</div>
         <div class="muted">077-4231250</div>
       </div>
@@ -722,7 +764,7 @@ export default function JobCardManager({
     win.document.close();
   };
 
-  // Save payment & mark Delivered after Print / Save Only completes
+  // Persist payment, mark job as delivered, sync sales, and optionally print
   const handleCheckoutConfirm = async (shouldPrint) => {
     if (!checkoutJob || isSavingCheckout) return;
     setIsSavingCheckout(true);
@@ -828,6 +870,7 @@ export default function JobCardManager({
     }));
   };
 
+  // Create or update a job card while atomically applying stock deltas
   const handleSaveJob = async (e) => {
     e?.preventDefault?.();
     if (!form.vehicleNo.trim() && !form.customerName.trim()) {
@@ -927,6 +970,7 @@ export default function JobCardManager({
     }
   };
 
+  // Delete job card, restore stock in a transaction, and remove synced sale record
   const handleDeleteJob = async (job) => {
     setSelectedJob(null);
     try {
@@ -965,6 +1009,7 @@ export default function JobCardManager({
     window.open(url, "_blank", "noopener,noreferrer");
   };
 
+  // Keyboard navigation for top bar and filter buttons
   const handlePageKeyDown = (e, idx) => {
     const total = pageNavRefs.current.length;
     if (e.key === "ArrowRight" || e.key === "ArrowDown") {
@@ -981,6 +1026,7 @@ export default function JobCardManager({
     }
   };
 
+  // Step-by-step keyboard navigation and dropdown selection inside Create/Edit modal
   const handleModalStepKeyDown = (e, step, nextStep, prevStep) => {
     if (e.key === "Escape") {
       e.preventDefault();
@@ -1063,6 +1109,7 @@ export default function JobCardManager({
 
   return (
     <div style={{ padding: "24px", background: "#f8fafc", minHeight: "100%" }}>
+      {/* Header & Create Button */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
         <h2 style={{ margin: 0, fontSize: "24px", fontWeight: 800, color: "#111827" }}>
           Job Cards / Service Tickets
@@ -1087,7 +1134,7 @@ export default function JobCardManager({
         </button>
       </div>
 
-      {/* Search + Status Filter */}
+      {/* Search & Status Filter */}
       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "18px" }}>
         <input
           ref={(el) => (pageNavRefs.current[1] = el)}
@@ -1129,7 +1176,7 @@ export default function JobCardManager({
         ))}
       </div>
 
-      {/* Cards Grid */}
+      {/* Job Cards Grid */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "14px" }}>
         {filteredJobs.length === 0 ? (
           <div style={{ gridColumn: "1 / -1", background: "#e5e7eb", padding: "28px", borderRadius: "8px", textAlign: "center", fontWeight: 600 }}>
@@ -1181,7 +1228,7 @@ export default function JobCardManager({
         )}
       </div>
 
-     {/* Card Action Menu */}
+      {/* Card Action Menu */}
       {selectedJob && (
         <div
           onClick={() => setSelectedJob(null)}
@@ -1191,9 +1238,24 @@ export default function JobCardManager({
             onClick={(e) => e.stopPropagation()}
             style={{ background: "#fff", borderRadius: "8px", padding: "18px", width: "320px", display: "flex", flexDirection: "column", gap: "8px" }}
           >
-            <div style={{ fontWeight: 800, textAlign: "center" }}>
+            <div style={{ fontWeight: 800, textAlign: "center", color: "#111827" }}>
               {selectedJob.jobNo} — {selectedJob.vehicleNo}
             </div>
+
+            {/* Read-only preview for delivered job cards */}
+            {selectedJob.status === "delivered" && (
+              <button
+                type="button"
+                onClick={() => {
+                  const jobToView = selectedJob;
+                  setSelectedJob(null);
+                  setViewingJob(jobToView);
+                }}
+                style={{ padding: "10px", background: "#1d4ed8", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
+              >
+                View Job Card
+              </button>
+            )}
 
             {selectedJob.status !== "delivered" && (
               <button
@@ -1266,6 +1328,218 @@ export default function JobCardManager({
         </div>
       )}
 
+     {/* Read-Only View Job Card Modal (Delivered jobs only, no edit actions) */}
+      {viewingJob && (
+        <div
+          onClick={() => setViewingJob(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.65)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1200,
+            padding: "16px",
+            overflowY: "auto",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setViewingJob(null);
+            }}
+            style={{
+              width: "100%",
+              maxWidth: "720px",
+              maxHeight: "90vh",
+              overflowY: "auto",
+              background: "#fff",
+              color: "#111827",
+              borderRadius: "10px",
+              padding: "22px 24px",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.35)",
+            }}
+          >
+            <div style={{ marginBottom: "14px" }}>
+              <div style={{ fontSize: "16px", fontWeight: 800, letterSpacing: "0.3px" }}>
+                JOB NUMBER &nbsp; {viewingJob.jobNo || "—"}
+              </div>
+              <div style={{ fontSize: "15px", fontWeight: 700, marginTop: "4px" }}>
+                Job Date &amp; Time &nbsp; {formatJobDateTime(viewingJob)}
+              </div>
+            </div>
+
+            {/* Labeled read-only fields so values are clear without editable placeholders */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+                gap: "8px 12px",
+                marginBottom: "10px",
+              }}
+            >
+              {[
+                { label: "Vehicle No", value: viewingJob.vehicleNo || "-" },
+                {
+                  label: "Vehicle Model",
+                  value: viewingJob.vehicleModel || viewingJob.model || "-",
+                },
+                { label: "Customer Name", value: viewingJob.customerName || "-" },
+                {
+                  label: "Phone",
+                  value: viewingJob.phone || viewingJob.customerPhone || "-",
+                },
+                {
+                  label: "Mileage (km)",
+                  value: viewingJob.mileage ? `${viewingJob.mileage} km` : "-",
+                },
+                {
+                  label: "Mechanic",
+                  value: viewingJob.mechanic || viewingJob.mechanicName || "-",
+                },
+              ].map((field) => (
+                <div
+                  key={field.label}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    ...readOnlyFieldStyle,
+                    padding: "7px 10px",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      color: "#4b5563",
+                      whiteSpace: "nowrap",
+                      minWidth: "96px",
+                    }}
+                  >
+                    {field.label}:
+                  </span>
+                  <span
+                    style={{
+                      fontSize: "13.5px",
+                      fontWeight: 600,
+                      color: "#111827",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {field.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Labeled read-only complaints / service notes */}
+            <div
+              style={{
+                ...readOnlyFieldStyle,
+                width: "100%",
+                boxSizing: "border-box",
+                marginBottom: "12px",
+                minHeight: "66px",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  color: "#4b5563",
+                  marginBottom: "4px",
+                }}
+              >
+                Complaints / Service notes:
+              </div>
+              <div style={{ fontSize: "13.5px", color: "#111827", whiteSpace: "pre-wrap" }}>
+                {viewingJob.complaints || viewingJob.notes || viewingJob.workNotes || "-"}
+              </div>
+            </div>
+
+            <div
+              style={{
+                border: "1px solid #d1d5db",
+                borderRadius: "8px",
+                padding: "12px 14px",
+                marginBottom: "16px",
+              }}
+            >
+              <div style={{ fontSize: "13px", fontWeight: 700, color: "#6b7280", marginBottom: "10px" }}>
+                Parts &amp; Labor
+              </div>
+
+              {(Array.isArray(viewingJob.items) ? viewingJob.items : []).length === 0 ? (
+                <div style={{ fontSize: "13px", color: "#6b7280", padding: "6px 0" }}>
+                  No items recorded.
+                </div>
+              ) : (
+                (viewingJob.items || []).map((item, idx) => {
+                  const type = (item.type || item.category || "part").toLowerCase();
+                  const qty = Number(item.qty) || 1;
+                  const unitPrice = Number(item.price ?? item.rate ?? 0);
+                  const lineTotal = Number(item.total ?? qty * unitPrice);
+                  const code = item.code || item.barcode || item.partCode;
+
+                  return (
+                    <div
+                      key={item.id || idx}
+                      style={{
+                        padding: "7px 2px",
+                        borderBottom: "1px solid #e5e7eb",
+                        fontSize: "13.5px",
+                        color: "#111827",
+                      }}
+                    >
+                      <strong>[{type}]</strong> {item.name || item.itemName || "Item"}
+                      {code ? ` (${code})` : ""} &times; {qty} = Rs. {lineTotal.toFixed(2)}
+                    </div>
+                  );
+                })
+              )}
+
+              <div
+                style={{
+                  textAlign: "right",
+                  fontWeight: 800,
+                  fontSize: "15px",
+                  marginTop: "12px",
+                }}
+              >
+                Total: Rs.{" "}
+                {Number(
+                  viewingJob.totalAmount ??
+                    viewingJob.total ??
+                    calcTotal(viewingJob.items)
+                ).toFixed(2)}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                onClick={() => setViewingJob(null)}
+                style={{
+                  background: "#dc2626",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: "4px",
+                  padding: "10px 28px",
+                  fontWeight: 800,
+                  letterSpacing: "0.5px",
+                  cursor: "pointer",
+                }}
+              >
+                EXIT
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Checkout / Payment Modal */}
       {checkoutJob && (
         <div
@@ -1846,6 +2120,7 @@ export default function JobCardManager({
         </div>
       )}
 
+      {/* Camera Barcode Scanner Modal */}
       {showScanner && (
         <CameraScannerModal
           onClose={() => setShowScanner(false)}

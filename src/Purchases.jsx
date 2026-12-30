@@ -1433,33 +1433,63 @@ export default function Purchases() {
                 </div>
               </div>
 
-              <div
+             <div
                 style={{
                   display: "flex",
                   marginBottom: "12px",
-                  alignItems: "center",
+                  alignItems: "flex-start",
                   flexWrap: "wrap",
                   gap: "6px",
                 }}
               >
-                <label style={{ width: "130px", fontWeight: "bold", color: "#000" }}>
+                <label
+                  style={{
+                    width: "130px",
+                    fontWeight: "bold",
+                    color: "#000",
+                    paddingTop: "8px",
+                  }}
+                >
                   Item Name
                 </label>
-                <input
-                  type="text"
-                  value={itemName}
-                  readOnly
-                  placeholder="Auto-filled..."
+                <div
                   style={{
                     flex: 1,
                     minWidth: "180px",
-                    padding: "8px",
-                    background: "#444",
-                    color: "#fff",
-                    border: "none",
-                    borderRadius: "4px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "6px",
                   }}
-                />
+                >
+                  <input
+                    type="text"
+                    value={itemName}
+                    readOnly
+                    placeholder="Auto-filled..."
+                    style={{
+                      width: "100%",
+                      padding: "8px",
+                      background: "#444",
+                      color: "#fff",
+                      border: "none",
+                      borderRadius: "4px",
+                      boxSizing: "border-box",
+                    }}
+                  />
+                  <div
+                    style={{
+                      fontSize: "11.5px",
+                      fontWeight: 600,
+                      color: "#111827",
+                      background: "rgba(255, 255, 255, 0.78)",
+                      padding: "5px 8px",
+                      borderRadius: "4px",
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    මෙතැනට ලබාදිය යුත්තේ ආයතනයෙන් ඔබට භාණ්ඩය ලබාදෙන මිලයි (Selling Price නොවේ)
+                  </div>
+                </div>
               </div>
 
               <div
